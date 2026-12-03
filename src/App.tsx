@@ -3,6 +3,16 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User 
 import { auth } from './firebase';
 import { createGroup, joinGroup, watchGroups, Group } from './data';
 import GroupPage from './GroupPage';
+import { Theme, useTheme } from './theme';
+
+function ThemeToggle({ theme, toggle, className = '' }: { theme: Theme; toggle: () => void; className?: string }) {
+  const to = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <button className={`link theme ${className}`} onClick={toggle} aria-label={`Switch to ${to} mode`} title={`Switch to ${to} mode`}>
+      {theme === 'dark' ? '☀️' : '🌙'}
+    </button>
+  );
+}
 
 function useHash() {
   const [h, setH] = useState(location.hash || '#/');
@@ -17,12 +27,14 @@ function useHash() {
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const hash = useHash();
+  const { theme, toggle } = useTheme();
   useEffect(() => onAuthStateChanged(auth, setUser), []);
 
   if (user === undefined) return <div className="center">Loading…</div>;
   if (!user)
     return (
       <div className="center">
+        <ThemeToggle theme={theme} toggle={toggle} className="corner" />
         <h1>SplitEasy</h1>
         <p className="muted">Split shared expenses with friends.</p>
         <button className="primary" onClick={() => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => alert(e.message))}>
@@ -37,7 +49,10 @@ export default function App() {
     <div className="app">
       <header>
         <a href="#/" className="logo">SplitEasy</a>
-        <button className="link" onClick={() => signOut(auth)}>Sign out</button>
+        <div className="hdr-right">
+          <ThemeToggle theme={theme} toggle={toggle} />
+          <button className="link" onClick={() => signOut(auth)}>Sign out</button>
+        </div>
       </header>
       {join ? <Join id={join[1]} user={user} /> : grp ? <GroupPage id={grp[1]} user={user} /> : <Groups user={user} />}
     </div>
