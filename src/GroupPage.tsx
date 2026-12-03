@@ -109,7 +109,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
           )}
         </>
       ) : (
-        <ExpensesTab group={group} expenses={expenses} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
+        <ExpensesTab group={group} expenses={expenses} log={log} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
       )}
 
       {viewing && <BillViewer gid={id} expense={viewing} onClose={() => setViewing(null)} />}
@@ -168,7 +168,7 @@ function ExpenseList({ items, name, onEdit, onDelete, onBills }: ListProps) {
   );
 }
 
-function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { group: Group; expenses: Expense[] } & Omit<ListProps, 'items'>) {
+function ExpensesTab({ group, expenses, log, name, onEdit, onDelete, onBills }: { group: Group; expenses: Expense[]; log: LogEntry[] } & Omit<ListProps, 'items'>) {
   const [text, setText] = useState('');
   const [payer, setPayer] = useState('');
   const [from, setFrom] = useState('');
@@ -187,6 +187,29 @@ function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { gro
 
   const total = filtered.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
   const active = text || payer || from || to;
+  const [withBills, setWithBills] = useState(false);
+  const [withHistory, setWithHistory] = useState(false);
+  const [perPage, setPerPage] = useState<1 | 2 | 4>(4);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const anyBills = filtered.some((e) => e.billIds?.length);
+
+  async function exportPdf() {
+    setPdfBusy(true);
+    try {
+      const { downloadPdf } = await import('./pdf');
+      await downloadPdf({
+        group, allExpenses: expenses, expenses: filtered, includeBills: withBills && anyBills, billsPerPage: perPage,
+        history: withHistory ? log : undefined, getBill: (b) => loadBill(group.id, b).catch(() => null),
+        filters: [
+          text && `description contains “${text.trim()}”`,
+          payer && `paid by ${group.members[payer]?.name ?? 'Unknown'}`,
+          from && `from ${from}`,
+          to && `to ${to}`,
+        ].filter((x): x is string => !!x),
+      });
+    } catch (e: any) { alert(`Could not create the PDF: ${e.message}`); }
+    setPdfBusy(false);
+  }
 
   return (
     <>
@@ -202,6 +225,22 @@ function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { gro
       <div className="between">
         <span className="muted">{filtered.length} of {expenses.length} · spent {fmt(total)}</span>
         {active && <button className="link" onClick={() => { setText(''); setPayer(''); setFrom(''); setTo(''); }}>Clear filters</button>}
+      </div>
+      <div className="row tight">
+        <button disabled={pdfBusy || filtered.length === 0} onClick={exportPdf}>{pdfBusy ? 'Preparing PDF…' : '⬇ Download PDF'}</button>
+      </div>
+      <div className="row tight options">
+        <label className="check"><input type="checkbox" checked={withHistory} onChange={(e) => setWithHistory(e.target.checked)} /> Include change history</label>
+        {anyBills && (
+          <label className="check"><input type="checkbox" checked={withBills} onChange={(e) => setWithBills(e.target.checked)} /> Include bills</label>
+        )}
+        {anyBills && withBills && (
+          <label className="check">per page
+            <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value) as 1 | 2 | 4)}>
+              <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
+            </select>
+          </label>
+        )}
       </div>
       {filtered.length === 0 && <p className="muted">No matching entries.</p>}
       <ExpenseList items={filtered} name={name} onEdit={onEdit} onDelete={onDelete} onBills={onBills} />

@@ -28,6 +28,8 @@ button.link { border:0; background:none; color:var(--brand); padding:4px; }
 .filters input, .filters select { margin:0; }
 .filters > :first-child, .filters > select { grid-column:span 1; }
 .nowrap { white-space:nowrap; }
+.options { gap:14px; align-items:center; }
+.options select { width:auto; margin:0; padding:4px 8px; }
 .bills { margin:10px 0; }
 .filebtn { cursor:pointer; color:var(--brand); font-weight:600; }
 .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
