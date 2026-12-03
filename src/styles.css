@@ -33,6 +33,12 @@ button.link { border:0; background:none; color:var(--accent); padding:4px; }
 .filters input, .filters select { margin:0; }
 .filters > :first-child, .filters > select { grid-column:span 1; }
 .nowrap { white-space:nowrap; }
+.tablewrap { overflow-x:auto; }
+table.bal { width:100%; border-collapse:collapse; font-size:14px; }
+table.bal th { text-align:right; font-weight:600; color:var(--muted); padding:10px 10px 6px; font-size:12px; }
+table.bal td { text-align:right; padding:10px; border-top:1px solid var(--line); white-space:nowrap; }
+table.bal th:first-child, table.bal td:first-child { text-align:left; white-space:normal; }
+table.bal td small { display:block; font-size:11px; opacity:.85; }
 .options { gap:14px; align-items:center; }
 .options select { width:auto; margin:0; padding:4px 8px; }
 .bills { margin:10px 0; }

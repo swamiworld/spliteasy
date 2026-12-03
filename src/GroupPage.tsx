@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { deleteExpense, loadBill, renameMe, watchExpenses, watchGroup, watchLog, Group } from './data';
-import { Expense, netBalances, simplify } from './balances';
+import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { describe, LogEntry } from './changes';
 import { fmt } from './money';
 import { fmtDate, fmtDateTime, toISODate } from './dates';
@@ -25,6 +25,8 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
   const net = useMemo(() => (group ? netBalances(expenses, group.memberIds) : {}), [expenses, group]);
   const transfers = useMemo(() => simplify(net), [net]);
+  const stats = useMemo(() => (group ? memberStats(expenses, group.memberIds) : {}), [expenses, group]);
+  const total = useMemo(() => totalSpent(expenses), [expenses]);
 
   if (group === undefined) return <main><p className="muted">Loading…</p></main>;
   if (group === null || !group.memberIds.includes(user.uid))
@@ -66,17 +68,26 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
       {tab === 'summary' ? (
         <>
-          <h3>Balances</h3>
-          <ul className="list">
-            {group.memberIds.map((m) => (
-              <li key={m} className="between">
-                <span>{name(m)}</span>
-                <span className={net[m] > 0 ? 'pos' : net[m] < 0 ? 'neg' : 'muted'}>
-                  {net[m] > 0 ? `gets back ${fmt(net[m])}` : net[m] < 0 ? `owes ${fmt(-net[m])}` : 'settled up'}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <h3>Balances <span className="muted">(total {fmt(total)})</span></h3>
+          <div className="list tablewrap">
+            <table className="bal">
+              <thead>
+                <tr><th>User</th><th>Amount spent</th><th>His share</th><th>Balance</th></tr>
+              </thead>
+              <tbody>
+                {group.memberIds.map((m) => (
+                  <tr key={m}>
+                    <td>{name(m)}</td>
+                    <td>{fmt(stats[m]?.spent ?? 0)}</td>
+                    <td>{fmt(stats[m]?.share ?? 0)}</td>
+                    <td className={net[m] > 0 ? 'pos' : net[m] < 0 ? 'neg' : 'muted'}>
+                      {net[m] === 0 ? 'settled up' : <>{fmt(Math.abs(net[m]))}<small>{net[m] > 0 ? 'gets back' : 'owes'}</small></>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {transfers.length > 0 && (
             <>

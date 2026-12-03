@@ -24,6 +24,24 @@ export function netBalances(expenses: Expense[], memberIds: string[]): Record<st
   return net;
 }
 
+export interface MemberStat { spent: number; share: number }
+
+/** Per member: what they paid out and their share of it. Settle-up payments are not spending. */
+export function memberStats(expenses: Expense[], memberIds: string[]): Record<string, MemberStat> {
+  const stats: Record<string, MemberStat> = {};
+  const get = (u: string) => (stats[u] ??= { spent: 0, share: 0 });
+  for (const m of memberIds) get(m);
+  for (const e of expenses) {
+    if (e.type !== 'expense') continue;
+    get(e.paidBy).spent += e.amount;
+    for (const [u, v] of Object.entries(e.splits)) get(u).share += v;
+  }
+  return stats;
+}
+
+export const totalSpent = (expenses: Expense[]) =>
+  expenses.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
+
 /** Greedy: match biggest debtor with biggest creditor to minimise payments. */
 export function simplify(net: Record<string, number>): Transfer[] {
   const cred = Object.entries(net).filter(([, v]) => v > 0).map(([u, v]) => ({ u, v })).sort((a, b) => b.v - a.v);

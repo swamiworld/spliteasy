@@ -1,5 +1,5 @@
 import type { Group } from './data';
-import { Expense, netBalances, simplify } from './balances';
+import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { diff, LogEntry } from './changes';
 import { fmt } from './money';
 import { fmtDate, fmtDateTime, toISODate } from './dates';
@@ -84,14 +84,18 @@ export async function buildPdf(o: PdfOptions) {
 
   // ---- Balances (always the whole group) ----
   const net = netBalances(o.allExpenses, o.group.memberIds);
+  const stats = memberStats(o.allExpenses, o.group.memberIds);
   autoTable(doc, {
-    ...table(C.teal, C.tealTint), startY: section('Balances (whole group)', C.teal),
-    head: [['Member', 'Status']],
+    ...table(C.teal, C.tealTint),
+    startY: section(`Balances (Total: ${money(totalSpent(o.allExpenses))})`, C.teal, 'Whole group. Settle-up payments count toward balance, not toward amount spent or share.'),
+    head: [['User', 'Amount spent', 'His share', 'Balance']],
     body: o.group.memberIds.map((u) => [
-      nm(u), net[u] > 0 ? `is owed ${money(net[u])}` : net[u] < 0 ? `owes ${money(-net[u])}` : 'settled up',
+      nm(u), money(stats[u].spent), money(stats[u].share),
+      net[u] > 0 ? `gets back ${money(net[u])}` : net[u] < 0 ? `owes ${money(-net[u])}` : 'settled up',
     ]),
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
     didParseCell: (d) => {
-      if (d.section !== 'body' || d.column.index !== 1) return;
+      if (d.section !== 'body' || d.column.index !== 3) return;
       const v = net[o.group.memberIds[d.row.index]];
       d.cell.styles.textColor = v > 0 ? C.green : v < 0 ? C.rose : C.grey;
       d.cell.styles.fontStyle = 'bold';
