@@ -46,6 +46,8 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SPLITEASY_8464A }}
           channelId: live
           projectId: spliteasy-8464a
+          # Pinned: "latest" can pull a broken release (15.39.0 needed a package missing from npm).
+          firebaseToolsVersion: 13.35.1
 
   # Kept so the old address keeps working; once canonicalOrigin is set it just redirects.
   pages:
