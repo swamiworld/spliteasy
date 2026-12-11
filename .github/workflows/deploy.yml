@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Deploy
 
 on:
   push:
@@ -17,20 +17,38 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Set by `firebase init hosting:github` (see LAUNCH.md). Until it exists, only GitHub Pages is deployed.
+      FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SPLITEASY_8464A }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - run: npm ci
       - run: npm test
+      - name: Security rules tests (emulator)
+        run: npm run test:rules
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - name: Deploy to Firebase Hosting
+        if: env.FIREBASE_SA != ''
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SPLITEASY_8464A }}
+          channelId: live
+          projectId: spliteasy-8464a
 
-  deploy:
+  # Kept so the old address keeps working; once canonicalOrigin is set it just redirects.
+  pages:
     needs: build
     runs-on: ubuntu-latest
     environment:

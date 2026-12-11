@@ -1,18 +1,34 @@
 import {
-  arrayUnion, collection, doc, getDoc, limit, onSnapshot, orderBy, query,
-  setDoc, updateDoc, where, serverTimestamp, writeBatch,
+  arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
+  updateDoc, where, serverTimestamp, writeBatch, DocumentReference,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db } from './firebase';
-import type { Expense } from './balances';
+import { netBalances, Expense } from './balances';
 import { snap, LogEntry, Snap } from './changes';
+import { LIMITS } from './appConfig';
 
-export interface Member { name: string; photo?: string }
-export interface Group { id: string; name: string; memberIds: string[]; members: Record<string, Member> }
+export interface Member { name: string; photo?: string; left?: boolean }
+export interface Group {
+  id: string; name: string; memberIds: string[]; members: Record<string, Member>;
+  inviteToken?: string; createdBy?: string;
+}
 export type ExpenseData = Omit<Expense, 'id'>;
 
-const toGroup = (id: string, d: any): Group => ({ id, name: d.name, memberIds: d.memberIds ?? [], members: d.members ?? {} });
-const memberOf = (u: User): Member => ({ name: u.displayName || u.email || 'Someone', photo: u.photoURL || '' });
+const toGroup = (id: string, d: any): Group => ({
+  id, name: d.name, memberIds: d.memberIds ?? [], members: d.members ?? {},
+  inviteToken: d.inviteToken, createdBy: d.createdBy,
+});
+// Only the Google display name and photo are shared with the group, never the email.
+const memberOf = (u: User): Member => ({
+  name: (u.displayName || 'Member').slice(0, LIMITS.memberName), photo: u.photoURL || '',
+});
+
+/** 128-bit random, URL-safe invite token. */
+export function newToken(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 export function watchGroups(uid: string, cb: (g: Group[]) => void) {
   const q = query(collection(db, 'groups'), where('memberIds', 'array-contains', uid));
@@ -25,17 +41,52 @@ export function watchGroup(id: string, cb: (g: Group | null) => void) {
 
 export async function createGroup(name: string, u: User) {
   const ref = doc(collection(db, 'groups'));
-  await setDoc(ref, { name, memberIds: [u.uid], members: { [u.uid]: memberOf(u) }, createdAt: serverTimestamp() });
+  const tok = newToken();
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    name: name.slice(0, LIMITS.groupName), memberIds: [u.uid], members: { [u.uid]: memberOf(u) },
+    createdAt: serverTimestamp(), createdBy: u.uid, inviteToken: tok,
+  });
+  batch.set(doc(db, 'invites', tok), { groupId: ref.id, groupName: name.slice(0, LIMITS.groupName) });
+  await batch.commit();
   return ref.id;
 }
 
-export async function joinGroup(id: string, u: User) {
-  await updateDoc(doc(db, 'groups', id), { memberIds: arrayUnion(u.uid), [`members.${u.uid}`]: memberOf(u) });
+/**
+ * Gives the group a new invite token. The old link (if any) stops working.
+ * Also used to add a token to groups created before invite tokens existed.
+ */
+export async function resetInvite(g: Group) {
+  const tok = newToken();
+  const batch = writeBatch(db);
+  if (g.inviteToken) batch.delete(doc(db, 'invites', g.inviteToken));
+  batch.update(doc(db, 'groups', g.id), { inviteToken: tok });
+  batch.set(doc(db, 'invites', tok), { groupId: g.id, groupName: g.name });
+  await batch.commit();
+  return tok;
+}
+
+export interface Invite { groupId: string; groupName: string }
+
+export async function readInvite(tok: string): Promise<Invite | null> {
+  const s = await getDoc(doc(db, 'invites', tok));
+  return s.exists() ? (s.data() as Invite) : null;
+}
+
+/** Joins via an invite. Returns quietly if already a member. */
+export async function joinGroup(inv: Invite, tok: string, u: User) {
+  try {
+    const g = await getDoc(doc(db, 'groups', inv.groupId));
+    if (g.exists() && (g.data().memberIds ?? []).includes(u.uid)) return;
+  } catch { /* not a member yet: reading is not allowed */ }
+  await updateDoc(doc(db, 'groups', inv.groupId), {
+    memberIds: arrayUnion(u.uid), [`members.${u.uid}`]: memberOf(u), joinToken: tok,
+  });
 }
 
 /** Display name used only inside this group. */
 export const renameMe = (gid: string, uid: string, name: string) =>
-  updateDoc(doc(db, 'groups', gid), { [`members.${uid}.name`]: name });
+  updateDoc(doc(db, 'groups', gid), { [`members.${uid}.name`]: name.slice(0, LIMITS.memberName) });
 
 /** Newest first: by expense date, then by entry time. */
 export function watchExpenses(gid: string, cb: (e: Expense[]) => void) {
@@ -47,9 +98,78 @@ export function watchExpenses(gid: string, cb: (e: Expense[]) => void) {
   });
 }
 
-export function watchLog(gid: string, cb: (l: LogEntry[]) => void) {
-  const q = query(collection(db, 'groups', gid, 'log'), orderBy('at', 'desc'), limit(100));
-  return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LogEntry, 'id'>) }))), () => cb([]));
+const toLog = (d: { id: string; data: () => any }): LogEntry => ({ id: d.id, ...(d.data() as Omit<LogEntry, 'id'>) });
+const logQuery = (gid: string, n: number) => query(collection(db, 'groups', gid, 'log'), orderBy('at', 'desc'), limit(n));
+
+/** Live change log, newest first. Keep n small: every entry is a billed read. */
+export function watchLog(gid: string, n: number, cb: (l: LogEntry[]) => void) {
+  return onSnapshot(logQuery(gid, n), (s) => cb(s.docs.map(toLog)), () => cb([]));
+}
+
+export async function fetchLog(gid: string, n = 100): Promise<LogEntry[]> {
+  return (await getDocs(logQuery(gid, n))).docs.map(toLog);
+}
+
+// ---- Leaving groups and deleting accounts ----
+
+async function deleteAll(refs: DocumentReference[]) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+    await batch.commit();
+  }
+}
+
+/** Deletes a group and everything in it. Only allowed for its last member. */
+async function deleteGroupData(g: Group) {
+  if (g.inviteToken) await deleteDoc(doc(db, 'invites', g.inviteToken)).catch(() => {});
+  for (const sub of ['bills', 'expenses', 'log']) {
+    const s = await getDocs(collection(db, 'groups', g.id, sub));
+    await deleteAll(s.docs.map((d) => d.ref));
+  }
+  await deleteDoc(doc(db, 'groups', g.id));
+}
+
+/** My balance in a group, in paise (positive = I am owed). */
+export async function myBalance(g: Group, uid: string) {
+  const s = await getDocs(collection(db, 'groups', g.id, 'expenses'));
+  const ex = s.docs.map((d) => ({ id: d.id, ...(d.data() as ExpenseData) }));
+  return netBalances(ex, g.memberIds)[uid] ?? 0;
+}
+
+/**
+ * Leaves a group. The last member leaving deletes the group. Callers must check
+ * that the balance is zero first. My name stays so old entries still read well,
+ * unless `anonymise` is set (account deletion).
+ */
+export async function leaveGroup(g: Group, uid: string, anonymise = false) {
+  if (g.memberIds.length === 1 && g.memberIds[0] === uid) return deleteGroupData(g);
+  const name = anonymise ? 'Deleted user' : (g.members[uid]?.name ?? 'Member');
+  await updateDoc(doc(db, 'groups', g.id), {
+    memberIds: arrayRemove(uid),
+    [`members.${uid}`]: { name, photo: '', left: true },
+  });
+}
+
+export async function myGroups(uid: string): Promise<Group[]> {
+  const s = await getDocs(query(collection(db, 'groups'), where('memberIds', 'array-contains', uid)));
+  return s.docs.map((d) => toGroup(d.id, d.data()));
+}
+
+/** Groups (other than ones I am alone in) where I still owe or am owed money. */
+export async function unsettledGroups(uid: string): Promise<{ group: Group; balance: number }[]> {
+  const out: { group: Group; balance: number }[] = [];
+  for (const g of await myGroups(uid)) {
+    if (g.memberIds.length === 1) continue;
+    const b = await myBalance(g, uid);
+    if (b !== 0) out.push({ group: g, balance: b });
+  }
+  return out;
+}
+
+/** Removes me from every group (deleting groups I am alone in). Run before deleting the auth user. */
+export async function eraseMyData(uid: string) {
+  for (const g of await myGroups(uid)) await leaveGroup(g, uid, true);
 }
 
 export interface BillChanges {

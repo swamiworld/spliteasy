@@ -7,19 +7,25 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-spliteasy \"vitest run -c vitest.rules.config.ts\"",
+    "dev:emu": "firebase emulators:exec --only auth,firestore --project spliteasy-8464a \"vite --mode emulator --port 5173 --strictPort\""
   },
   "dependencies": {
     "firebase": "^11.0.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "firebase-tools": "^13.35.1",
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
     "vitest": "^2.1.4"

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
-import { deleteExpense, loadBill, renameMe, watchExpenses, watchGroup, watchLog, Group } from './data';
+import { deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, watchExpenses, watchGroup, watchLog, Group } from './data';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { describe, LogEntry } from './changes';
 import { fmt } from './money';
@@ -21,11 +22,25 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
   useEffect(() => watchGroup(id, setGroup), [id]);
   useEffect(() => watchExpenses(id, setExpenses), [id]);
-  useEffect(() => watchLog(id, setLog), [id]);
+  // Each log entry is a billed read, so only fetch them all when asked.
+  useEffect(() => watchLog(id, showAllLog ? 100 : 6, setLog), [id, showAllLog]);
 
-  const net = useMemo(() => (group ? netBalances(expenses, group.memberIds) : {}), [expenses, group]);
+  // Groups made before invite tokens existed get one the first time a member opens them.
+  const isMember = !!group && group.memberIds.includes(user.uid);
+  useEffect(() => {
+    if (group && isMember && !group.inviteToken) resetInvite(group).catch(() => {});
+  }, [group, isMember]);
+
+  // Current members, plus anyone who has left but still appears in the group's entries.
+  const people = useMemo(() => {
+    if (!group) return [];
+    const seen = new Set(group.memberIds);
+    for (const e of expenses) for (const u of [e.paidBy, ...Object.keys(e.splits)]) seen.add(u);
+    return [...seen];
+  }, [expenses, group]);
+  const net = useMemo(() => netBalances(expenses, people), [expenses, people]);
   const transfers = useMemo(() => simplify(net), [net]);
-  const stats = useMemo(() => (group ? memberStats(expenses, group.memberIds) : {}), [expenses, group]);
+  const stats = useMemo(() => memberStats(expenses, people), [expenses, people]);
   const total = useMemo(() => totalSpent(expenses), [expenses]);
 
   if (group === undefined) return <main><p className="muted">Loading…</p></main>;
@@ -33,8 +48,36 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
     return <main><p className="err">Group not found, or you are not a member.</p><a href="#/">Back</a></main>;
 
   const myName = group.members[user.uid]?.name ?? user.displayName ?? 'Someone';
-  const name = (u: string) => (u === user.uid ? 'You' : group.members[u]?.name ?? 'Unknown');
-  const invite = `${location.origin}${location.pathname}#/join/${id}`;
+  const name = (u: string) => {
+    if (u === user.uid) return 'You';
+    const m = group.members[u];
+    return m ? (m.left ? `${m.name} (left)` : m.name) : 'Unknown';
+  };
+  const invite = group.inviteToken ? `${location.origin}${location.pathname}#/i/${group.inviteToken}` : '';
+
+  async function shareInvite() {
+    if (!invite) return alert('The invite link is being set up. Try again in a moment.');
+    const text = `Join “${group!.name}” on ${APP.name} to split expenses:`;
+    if (navigator.share) {
+      try { await navigator.share({ title: group!.name, text, url: invite }); return; } catch (e: any) { if (e.name === 'AbortError') return; }
+    }
+    navigator.clipboard.writeText(invite).then(() => alert('Invite link copied'), () => prompt('Copy this invite link:', invite));
+  }
+  async function newLink() {
+    if (!confirm('Create a new invite link? The old link stops working, so people who have it but have not joined yet will need the new one.')) return;
+    try { await resetInvite(group!); alert('New invite link created. Use “Invite people” to share it.'); } catch (e: any) { alert(e.message); }
+  }
+  async function leave() {
+    const mine = net[user.uid] ?? 0;
+    if (mine !== 0)
+      return alert(`You can leave once you are settled up. You currently ${mine > 0 ? 'get back' : 'owe'} ${fmt(Math.abs(mine))}.`);
+    const last = group!.memberIds.length === 1;
+    const msg = last
+      ? `You are the only member. Leaving deletes “${group!.name}” and all its expenses, bills and history for good. Continue?`
+      : `Leave “${group!.name}”? Your past entries stay, and you will need a new invite to come back.`;
+    if (!confirm(msg)) return;
+    try { await leaveGroup(group!, user.uid); location.hash = '#/'; } catch (e: any) { alert(e.message); }
+  }
 
   async function editName() {
     const n = prompt('Your name in this group:', myName)?.trim();
@@ -52,8 +95,10 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
       <a href="#/">← Groups</a>
       <h2>{group.name}</h2>
       <div className="row tight">
-        <button className="link" onClick={() => navigator.clipboard.writeText(invite).then(() => alert('Invite link copied'))}>Copy invite link</button>
+        <button className="link" onClick={shareInvite}>Invite people</button>
+        <button className="link" onClick={newLink}>Reset invite link</button>
         <button className="link" onClick={editName}>Edit my name ({myName})</button>
+        <button className="link danger" onClick={leave}>Leave group</button>
       </div>
 
       <div className="tabs">
@@ -75,7 +120,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
                 <tr><th>User</th><th>Amount spent</th><th>His share</th><th>Balance</th></tr>
               </thead>
               <tbody>
-                {group.memberIds.map((m) => (
+                {people.map((m) => (
                   <tr key={m}>
                     <td>{name(m)}</td>
                     <td>{fmt(stats[m]?.spent ?? 0)}</td>
@@ -115,12 +160,12 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
               </li>
             ))}
           </ul>
-          {log.length > 5 && (
-            <button className="link" onClick={() => setShowAllLog(!showAllLog)}>{showAllLog ? 'Show less' : `Show all ${log.length}`}</button>
+          {(showAllLog || log.length > 5) && (
+            <button className="link" onClick={() => setShowAllLog(!showAllLog)}>{showAllLog ? 'Show less' : 'Show more (up to 100)'}</button>
           )}
         </>
       ) : (
-        <ExpensesTab group={group} expenses={expenses} log={log} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
+        <ExpensesTab group={group} expenses={expenses} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
       )}
 
       {viewing && <BillViewer gid={id} expense={viewing} onClose={() => setViewing(null)} />}
@@ -179,7 +224,7 @@ function ExpenseList({ items, name, onEdit, onDelete, onBills }: ListProps) {
   );
 }
 
-function ExpensesTab({ group, expenses, log, name, onEdit, onDelete, onBills }: { group: Group; expenses: Expense[]; log: LogEntry[] } & Omit<ListProps, 'items'>) {
+function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { group: Group; expenses: Expense[] } & Omit<ListProps, 'items'>) {
   const [text, setText] = useState('');
   const [payer, setPayer] = useState('');
   const [from, setFrom] = useState('');
@@ -210,7 +255,7 @@ function ExpensesTab({ group, expenses, log, name, onEdit, onDelete, onBills }: 
       const { downloadPdf } = await import('./pdf');
       await downloadPdf({
         group, allExpenses: expenses, expenses: filtered, includeBills: withBills && anyBills, billsPerPage: perPage,
-        history: withHistory ? log : undefined, getBill: (b) => loadBill(group.id, b).catch(() => null),
+        history: withHistory ? await fetchLog(group.id, 100) : undefined, getBill: (b) => loadBill(group.id, b).catch(() => null),
         filters: [
           text && `description contains “${text.trim()}”`,
           payer && `paid by ${group.members[payer]?.name ?? 'Unknown'}`,

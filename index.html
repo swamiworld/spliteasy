@@ -4,12 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f766e" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="SplitEasy" />
+    <meta name="description" content="%APP_NAME%: split trip, flat and dinner expenses with friends. Free, no ads." />
+    <meta property="og:title" content="%APP_NAME%" />
+    <meta property="og:description" content="Split shared expenses with friends and settle up in the fewest payments." />
+    <meta name="apple-mobile-web-app-title" content="%APP_NAME%" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
-    <title>SplitEasy</title>
+    <title>%APP_NAME%</title>
     <script>
       // Apply a saved theme before first paint to avoid a light/dark flash.
       try { var t = localStorage.getItem('spliteasy-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}

@@ -1,26 +1,26 @@
-# SplitEasy
+# SplitEzy
 
-Splitwise-style expense splitting. Static PWA (GitHub Pages) + Firebase Auth/Firestore (Spark plan, no Cloud Functions).
-Single currency (change `CURRENCY` in `src/money.ts`). Split types: equal and exact.
+Splitwise-style expense splitting for India (₹). A static PWA on Firebase Hosting (and GitHub Pages, which redirects
+once `canonicalOrigin` is set), with Firebase Auth (Google sign-in) and Firestore. No Cloud Functions.
 
-## Firebase setup (once)
-1. Console > create project > Build > **Authentication** > enable **Google**.
-2. Build > **Firestore Database** > create (production mode).
-3. Authentication > Settings > **Authorized domains** > add `swamiworld.github.io`.
-4. Project settings > Your apps > add **Web app** > copy config into `src/firebaseConfig.ts`.
-5. Publish rules: `npm i -g firebase-tools && firebase login && firebase use <project-id> && firebase deploy --only firestore:rules`
-   (or paste `firestore.rules` into the console Rules tab).
+- **Going live / console steps:** see [LAUNCH.md](LAUNCH.md).
+- **Public settings** (operator, support email, UPI ID, new address, App Check key): `src/appConfig.ts`.
+- **Security rules:** `firestore.rules`, tested in `rules/rules.test.ts`. Publish them in the Firebase console whenever they change, before pushing app code that depends on them.
+- **Legal pages:** `privacy.html` and `terms.html` (placeholders are filled from `src/appConfig.ts` at build time).
 
 ## Develop
 ```
 npm install
-npm run dev     # http://localhost:5173
-npm test
+npm run dev          # real Firebase project
+npm run dev:emu      # local emulators + fake sign-in (Java 17 on PATH)
+npm test             # unit tests
+npm run test:rules   # security rules on the emulator (Java 17 on PATH)
+npm run build
 ```
 
 ## Deploy
-Create repo `swamiworld/spliteasy`, push to `main`, and set Settings > Pages > Source = **GitHub Actions**.
-App URL: `https://swamiworld.github.io/spliteasy/`
+Push to `main`. GitHub Actions runs both test suites, builds, deploys to GitHub Pages, and deploys to Firebase
+Hosting when the `FIREBASE_SERVICE_ACCOUNT_SPLITEASY_8464A` secret exists.
 
 ## Invites
-Group page > "Copy invite link". Opening it (signed in) adds you to the group.
+Group page → "Invite people" shares `#/i/{token}`. "Reset invite link" makes the old link stop working.

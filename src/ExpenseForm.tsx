@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { loadBill, saveExpense, Group } from './data';
+import { LIMITS } from './appConfig';
 import { compressImage, MAX_BILLS } from './image';
 import type { Expense, Transfer } from './balances';
 import { snap } from './changes';
@@ -74,6 +75,9 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, on
   async function save() {
     const amount = parseMoney(amountStr);
     if (!amount || amount <= 0) return setErr('Enter a valid amount (up to 2 decimals).');
+    if (amount > LIMITS.maxAmount) return setErr(`Amount can be at most ${fmt(LIMITS.maxAmount)}.`);
+    if (existing && [existing.paidBy, ...Object.keys(existing.splits)].some((u) => !group.memberIds.includes(u)))
+      return setErr('This entry involves someone who has left the group, so it can no longer be edited.');
     if (!dateStr) return setErr('Pick a date.');
     let splits: Record<string, number>;
     if (kind === 'settlement') {
@@ -118,7 +122,7 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, on
   return (
     <div className="modal"><div className="card">
       <h3>{title}</h3>
-      {kind === 'expense' && <input placeholder="Description" value={desc} onChange={(e) => setDesc(e.target.value)} />}
+      {kind === 'expense' && <input placeholder="Description" maxLength={LIMITS.description} value={desc} onChange={(e) => setDesc(e.target.value)} />}
       <input placeholder="Amount" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
       <label>Date
         <input type="date" value={dateStr} onChange={(e) => setDateStr(e.target.value)} />

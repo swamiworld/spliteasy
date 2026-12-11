@@ -1,4 +1,5 @@
 import type { Group } from './data';
+import { APP } from './appConfig';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { diff, LogEntry } from './changes';
 import { fmt } from './money';
@@ -48,7 +49,12 @@ export async function buildPdf(o: PdfOptions) {
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 40;
-  const nm = (u: string) => o.group.members[u]?.name ?? 'Unknown';
+  const nm = (u: string) => {
+    const m = o.group.members[u];
+    return m ? (m.left ? `${m.name} (left)` : m.name) : 'Unknown';
+  };
+  // Current members plus anyone who left but still appears in the entries.
+  const people = [...new Set([...o.group.memberIds, ...o.allExpenses.flatMap((e) => [e.paidBy, ...Object.keys(e.splits)])])];
   const finalY = () => (doc as any).lastAutoTable.finalY as number;
 
   // ---- Banner ----
@@ -83,20 +89,20 @@ export async function buildPdf(o: PdfOptions) {
   });
 
   // ---- Balances (always the whole group) ----
-  const net = netBalances(o.allExpenses, o.group.memberIds);
-  const stats = memberStats(o.allExpenses, o.group.memberIds);
+  const net = netBalances(o.allExpenses, people);
+  const stats = memberStats(o.allExpenses, people);
   autoTable(doc, {
     ...table(C.teal, C.tealTint),
     startY: section(`Balances (Total: ${money(totalSpent(o.allExpenses))})`, C.teal, 'Whole group. Settle-up payments count toward balance, not toward amount spent or share.'),
     head: [['User', 'Amount spent', 'His share', 'Balance']],
-    body: o.group.memberIds.map((u) => [
+    body: people.map((u) => [
       nm(u), money(stats[u].spent), money(stats[u].share),
       net[u] > 0 ? `gets back ${money(net[u])}` : net[u] < 0 ? `owes ${money(-net[u])}` : 'settled up',
     ]),
     columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
     didParseCell: (d) => {
       if (d.section !== 'body' || d.column.index !== 3) return;
-      const v = net[o.group.memberIds[d.row.index]];
+      const v = net[people[d.row.index]];
       d.cell.styles.textColor = v > 0 ? C.green : v < 0 ? C.rose : C.grey;
       d.cell.styles.fontStyle = 'bold';
     },
@@ -219,7 +225,7 @@ export async function buildPdf(o: PdfOptions) {
     doc.setPage(p);
     doc.setDrawColor(...C.line).setLineWidth(0.5).line(M, H - 32, W - M, H - 32);
     doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...C.grey);
-    doc.text(`SplitEasy  |  Page ${p} of ${pages}`, W / 2, H - 20, { align: 'center' });
+    doc.text(`${APP.name}  |  Page ${p} of ${pages}`, W / 2, H - 20, { align: 'center' });
   }
   return doc;
 }
