@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig';
@@ -10,7 +10,7 @@ export const app = initializeApp(firebaseConfig);
 // App Check proves requests come from this site, not a script. Off until a site key is set, and
 // skipped on localhost (which would need a debug token). Set up before Firestore so every request carries it.
 if (APP.appCheckSiteKey && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-  initializeAppCheck(app, { provider: new ReCaptchaV3Provider(APP.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APP.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
 }
 
 export const auth = getAuth(app);

@@ -21,18 +21,18 @@ export const APP = {
   /** UPI donations. The Support page is hidden until upiId is set. */
   donate: { upiId: 'swami.ramalingam@ptsbi', payeeName: 'Swami Ramalingam' },
 
-  /** reCAPTCHA v3 site key for Firebase App Check. Empty = App Check off. */
+  /** Fraud Defense (reCAPTCHA Enterprise) site key for Firebase App Check. Empty = App Check off. */
   appCheckSiteKey: '',
 
   /** Firebase notifications (web push): the public "Web Push certificate" key pair from Cloud Messaging settings. */
-  vapidKey: '',
+  vapidKey: 'BHMJAzHmMzzIjqC863D1MJH4KSYIBBRgD2EknjuU0hX_x2bg-HM7Akv_HLjkJG3RRJOse1BwV75ORZwHxqfh5LQ',
 };
 
 /**
  * Firebase user IDs of the app operator(s), who see the Usage and Feedback page.
  * Must match isAppAdmin() in firestore.rules (a test checks this).
  */
-export const ADMIN_UIDS = ['ADMIN_UID_NOT_SET'];
+export const ADMIN_UIDS = ['QbcwDOa6LrPHasxTV9jYFKuBeY63'];
 
 /** Hard limits, mirrored in firestore.rules. */
 export const LIMITS = {

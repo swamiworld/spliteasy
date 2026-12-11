@@ -123,9 +123,12 @@ domain through **Google Search Console**: add `splitezy.in` there with another T
 ## 9. Optional, recommended later
 
 - **App Check**, to block scripts and bots:
-  1. Create a reCAPTCHA v3 key at https://www.google.com/recaptcha/admin for your domains.
-  2. Register it in Firebase → **App Check**, and put the site key in `appCheckSiteKey`.
-  3. Watch the App Check metrics for a week, then click **Enforce** for Firestore.
+  1. Google Cloud console (project `spliteasy-8464a`) → **Security → Fraud Defense** (formerly reCAPTCHA Enterprise)
+     → **Create key**: type **Website**, domain `splitezy.in`, no checkbox challenge. Classic reCAPTCHA v3 keys
+     no longer work for App Check.
+  2. Firebase → **App Check → Apps** → the web app → **reCAPTCHA Enterprise** → paste the site key, and set the token
+     time to live to **1 day** (fewer checks, so it stays in the free allowance). Put the site key in `appCheckSiteKey`.
+  3. Watch the App Check metrics for a week, then click **Enforce** for Cloud Firestore.
   4. Mention reCAPTCHA in the privacy policy (it already says "if enabled").
 - **Donations:** money received in your UPI ID is your income, so keep a simple record for your tax return. Some UPI apps refuse "Pay" buttons on websites for personal UPI IDs. The QR code always works.
 

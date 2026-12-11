@@ -19,7 +19,7 @@ service cloud.firestore {
     function soleMember(gid) { return memberIds(gid) == [me()]; }
     // The app operator (the person running SplitEzy), by Firebase user ID. Must match ADMIN_UIDS in src/appConfig.ts.
     // Can count users, groups and expenses for the usage page, and read feedback.
-    function isAppAdmin() { return signedIn() && me() in ['ADMIN_UID_NOT_SET']; }
+    function isAppAdmin() { return signedIn() && me() in ['QbcwDOa6LrPHasxTV9jYFKuBeY63']; }
     function upiId(v) { return v is string && v.size() <= 100 && v.matches('^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$'); }
     function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
     function token(v) { return v is string && v.size() >= 20 && v.size() <= 64; }
