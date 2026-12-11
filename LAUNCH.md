@@ -87,6 +87,8 @@ Hostinger keeps the domain; Firebase serves the site. Do this after step 5 works
 4. Wait. It usually takes from a few minutes to a few hours, at most about a day. Firebase then issues the HTTPS
    certificate and shows the domain as **Connected**.
 5. Firebase → **Authentication → Settings → Authorized domains** → add `splitezy.in` (and `www.splitezy.in`).
+   Then Google Cloud console → **APIs & Services → Credentials** → the OAuth client named **Web client (auto created
+   by Google Service)** → **Authorized redirect URIs** → add `https://splitezy.in/__/auth/handler` → Save.
 6. Tell Claude it shows Connected. Claude then sets `canonicalOrigin: 'https://splitezy.in'` and
    `authDomain: 'splitezy.in'`, so the Google sign-in screen shows your domain. Don't change these earlier: they
    break sign-in and the old address until the domain works.

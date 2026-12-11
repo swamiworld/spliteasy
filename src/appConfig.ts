@@ -16,7 +16,7 @@ export const APP = {
    * Where the app now lives: 'https://splitezy.in' once that domain shows Connected in Firebase Hosting. When set, visits to the old
    * GitHub Pages address are redirected here. Leave empty until the new site is live.
    */
-  canonicalOrigin: '',
+  canonicalOrigin: 'https://splitezy.in',
 
   /** UPI donations. The Support page is hidden until upiId is set. */
   donate: { upiId: 'swami.ramalingam@ptsbi', payeeName: 'Swami Ramalingam' },

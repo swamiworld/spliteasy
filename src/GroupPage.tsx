@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
 import { adminOf, canChange, deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
@@ -118,6 +118,13 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
         <div className="head-actions">
           <button className="primary" onClick={() => setForm({ kind: 'expense' })}>Add expense</button>
           <button onClick={() => setForm({ kind: 'settlement' })}>Settle up</button>
+          <MoreMenu items={[
+            { icon: '👥', label: 'Invite people', onClick: shareInvite },
+            { icon: '🔗', label: 'Reset invite link', onClick: newLink },
+            { icon: '✏️', label: `Edit my name (${myName})`, onClick: editName },
+            { icon: isHidden ? '👁️' : '🙈', label: isHidden ? 'Show in my list' : 'Hide from my list', onClick: toggleHidden },
+            { icon: '🚪', label: 'Leave group', onClick: leave, danger: true },
+          ]} />
         </div>
       </div>
       {showInfo && (
@@ -127,13 +134,12 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
           <div>{group.memberIds.length} {group.memberIds.length === 1 ? 'member' : 'members'}: {group.memberIds.map(name).join(', ')}</div>
         </div>
       )}
-      <div className="row tight">
-        <button className="link" onClick={shareInvite}>Invite people</button>
-        <button className="link" onClick={newLink}>Reset invite link</button>
-        <button className="link" onClick={editName}>Edit my name ({myName})</button>
-        <button className="link" onClick={toggleHidden}>{isHidden ? 'Show in my list' : 'Hide from my list'}</button>
-        <button className="link danger" onClick={leave}>Leave group</button>
-      </div>
+      {group.memberIds.length === 1 && (
+        <div className="notice between">
+          <span>Only you are in this group so far.</span>
+          <button className="primary" onClick={shareInvite}>👥 Invite people</button>
+        </div>
+      )}
 
       <div className="tabs">
         <button className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary</button>
@@ -162,17 +168,6 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
               </tbody>
             </table>
           </div>
-
-          {transfers.length > 0 && (
-            <>
-              <h3>Suggested payments</h3>
-              <ul className="list">
-                {transfers.map((t, i) => (
-                  <li key={i}>{name(t.from)} {t.from === user.uid ? 'pay' : 'pays'} {name(t.to)} <b>{fmt(t.amount)}</b></li>
-                ))}
-              </ul>
-            </>
-          )}
 
           <h3>Recent transactions</h3>
           {expenses.length === 0 && <p className="muted">Nothing yet.</p>}
@@ -362,5 +357,35 @@ function ExpensesTab({ group, expenses, ...listProps }: { group: Group; expenses
       {filtered.length === 0 && <p className="muted">No matching entries.</p>}
       <ExpenseList items={filtered} {...listProps} />
     </>
+  );
+}
+
+interface MenuItem { icon: string; label: string; onClick: () => void; danger?: boolean }
+
+/** ⋯ button with a small dropdown of less frequent group actions. */
+function MoreMenu({ items }: { items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="more" ref={ref}>
+      <button className="kebab" aria-label="More group options" title="More options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {open && (
+        <div className="menu" role="menu">
+          {items.map((it) => (
+            <button key={it.label} role="menuitem" className={it.danger ? 'danger' : ''} onClick={() => { setOpen(false); it.onClick(); }}>
+              <span className="mi" aria-hidden="true">{it.icon}</span>{it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
