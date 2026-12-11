@@ -15,16 +15,17 @@ interface Props {
   kind: 'expense' | 'settlement';
   transfers: Transfer[];
   existing?: Expense; // set when editing
+  preset?: Transfer; // settle-up for this payment
   onClose: () => void;
 }
 
 const fixed = (minor: number) => (minor / 100).toFixed(2);
 
-export default function ExpenseForm({ group, user, kind, transfers, existing, onClose }: Props) {
+export default function ExpenseForm({ group, user, kind, transfers, existing, preset, onClose }: Props) {
   const ids = group.memberIds;
   const nm = (u: string) => (u === user.uid ? 'You' : group.members[u]?.name ?? 'Unknown');
   const myName = group.members[user.uid]?.name ?? user.displayName ?? 'Someone';
-  const suggestion = existing ? undefined : transfers.find((t) => t.from === user.uid);
+  const suggestion = existing ? undefined : preset ?? transfers.find((t) => t.from === user.uid);
 
   // When editing, work out whether the saved split was "equal" or "exact".
   const keys = existing ? Object.keys(existing.splits) : [];

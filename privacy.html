@@ -27,6 +27,13 @@
       (description, amount, date, who paid, how it was split), settle-up payments, bill photos you attach, and a history
       of additions, edits and deletions.</li>
     <li><b>Your list settings</b>: which groups you have hidden from your list. Only you can see this.</li>
+    <li><b>Your UPI ID</b>, if you add one, so members of your groups can pay you.</li>
+    <li><b>Notification settings</b>: if you turn on notifications, a device code from Firebase Cloud Messaging that lets
+      us send them to that device.</li>
+    <li><b>Usage</b>: the date you last opened the app, and when each group was last used. We use these only to count
+      active users and groups.</li>
+    <li><b>Feedback</b> you send from the app: your message, your name, and your email address only if you tick the box
+      allowing a reply.</li>
     <li><b>On your device</b>: your light/dark theme choice, which groups you opened most recently, and a local copy of
       your groups so the app works with a poor connection. These stay in your browser.</li>
     <li><b>Technical data</b> that our service providers process to run and protect the service, such as IP address,
@@ -45,8 +52,10 @@
   <ul>
     <li><b>Members of each group</b> see that group's data: member display names and profile photos, expenses, bills
       and history. Anyone you give an invite link to can join the group and see this, so share links carefully and
-      reset a link from the group page if needed.</li>
-    <li><b>Our service providers</b>: Google, through Firebase Authentication, Cloud Firestore and Firebase Hosting, and,
+      reset a link from the group page if needed. They also see your UPI ID, if you added one.</li>
+    <li><b>The operator</b> sees overall numbers (such as how many users, groups and expenses there are) and the feedback
+      you send. We do not look at individual groups' data, except when you ask for help with your group.</li>
+    <li><b>Our service providers</b>: Google, through Firebase Authentication, Cloud Firestore, Cloud Functions, Cloud Messaging and Firebase Hosting, and,
       if enabled, Google reCAPTCHA to block automated abuse. Your data is stored on Google Cloud servers in
       %APP_DATA_REGION%. Google processes it under its own terms and security controls.</li>
     <li><b>Authorities</b>, if the law requires us to disclose it.</li>

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
 import { auth } from './firebase';
-import { createGroup, joinGroup, myBalanceQuick, readInvite, setHidden, watchGroups, watchHidden, Group, Invite } from './data';
+import { createGroup, joinGroup, myBalanceQuick, readInvite, setHidden, touchLastSeen, watchGroups, watchHidden, Group, Invite } from './data';
+import FeedbackModal from './Feedback';
+import Admin from './Admin';
+import { enablePush, pushState, refreshPush } from './push';
 import { byRecent } from './recent';
 import Modal from './Modal';
 import { fmt } from './money';
@@ -9,7 +12,7 @@ import GroupPage from './GroupPage';
 import Account from './Account';
 import Support from './Support';
 import { Theme, useTheme } from './theme';
-import { APP, LIMITS } from './appConfig';
+import { ADMIN_UIDS, APP, LIMITS } from './appConfig';
 
 function ThemeToggle({ theme, toggle, className = '' }: { theme: Theme; toggle: () => void; className?: string }) {
   const to = theme === 'dark' ? 'light' : 'dark';
@@ -35,9 +38,10 @@ const signIn = () => (import.meta.env.VITE_EMULATORS ? signInWithRedirect : sign
   if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') alert(e.message);
 });
 
-export function Footer() {
+export function Footer({ onFeedback }: { onFeedback?: () => void }) {
   return (
     <footer className="footer">
+      {onFeedback && <button className="link" onClick={onFeedback}>💬 Feedback</button>}
       <a href="./privacy.html">Privacy</a>
       <a href="./terms.html">Terms</a>
       {APP.donate.upiId && <a href="#/support">Support {APP.name} ❤️</a>}
@@ -70,7 +74,9 @@ export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const hash = useHash();
   const { theme, toggle } = useTheme();
+  const [feedback, setFeedback] = useState(false);
   useEffect(() => onAuthStateChanged(auth, setUser), []);
+  useEffect(() => { if (user) { touchLastSeen(user.uid); refreshPush(user.uid); } }, [user]);
 
   const invite = hash.match(/^#\/i\/([\w-]+)$/);
   const oldJoin = hash.match(/^#\/join\/(.+)$/);
@@ -83,12 +89,14 @@ export default function App() {
     return <div className="app"><header><a href="#/" className="logo">{APP.name}</a></header><Support /><Footer /></div>;
   if (!user) return <Landing theme={theme} toggle={toggle} inviting={!!invite} />;
 
+  const isAdmin = ADMIN_UIDS.includes(user.uid);
   let page;
   if (invite) page = <Join token={invite[1]} user={user} />;
   else if (oldJoin) page = <main><p className="err">This invite link has expired. Ask a group member to send you a new one.</p><a href="#/">Go to your groups</a></main>;
   else if (grp) page = <GroupPage id={grp[1]} user={user} />;
   else if (hash === '#/account') page = <Account user={user} />;
   else if (hash === '#/support') page = <Support />;
+  else if (hash === '#/admin' && isAdmin) page = <Admin />;
   else page = <Groups key={user.uid} user={user} />;
 
   return (
@@ -97,12 +105,14 @@ export default function App() {
         <a href="#/" className="logo">{APP.name}</a>
         <div className="hdr-right">
           <ThemeToggle theme={theme} toggle={toggle} />
+          {isAdmin && <a className="link" href="#/admin">Admin</a>}
           <a className="link" href="#/account">Account</a>
           <button className="link" onClick={() => signOut(auth)}>Sign out</button>
         </div>
       </header>
       {page}
-      <Footer />
+      <Footer onFeedback={() => setFeedback(true)} />
+      {feedback && <FeedbackModal user={user} onClose={() => setFeedback(false)} />}
     </div>
   );
 }
@@ -149,6 +159,7 @@ function Groups({ user }: { user: User }) {
         <h2>Your groups</h2>
         <button className="primary" onClick={() => setCreating(true)}>＋ Create group</button>
       </div>
+      <PushPrompt uid={user.uid} />
       {groups && groups.length > 0 && <OverallTotal groups={groups} balances={balances} hiddenCount={hiddenCount} />}
       {groups === null ? <p className="muted">Loading…</p> : groups.length === 0 && <p className="muted">No groups yet. Create one, or open an invite link a friend sent you.</p>}
       {hiddenCount > 0 && (
@@ -259,5 +270,27 @@ function Join({ token, user }: { token: string; user: User }) {
         <a className="btnlike" href="#/">Not now</a>
       </div>
     </main>
+  );
+}
+
+/** One-time invitation to turn on notifications; hidden once answered or dismissed. */
+function PushPrompt({ uid }: { uid: string }) {
+  const KEY = 'splitezy-push-asked';
+  const [show, setShow] = useState(() => pushState() === 'off' && !localStorage.getItem(KEY));
+  const [busy, setBusy] = useState(false);
+  if (!show) return null;
+  const close = () => { localStorage.setItem(KEY, '1'); setShow(false); };
+  return (
+    <div className="notice between">
+      <span>🔔 Get notified when friends add or change expenses that include you.</span>
+      <span className="row tight">
+        <button className="primary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try { await enablePush(uid); } catch (e: any) { alert(e.message); }
+          close();
+        }}>Turn on</button>
+        <button className="link" aria-label="Not now" onClick={close}>Not now</button>
+      </span>
+    </div>
   );
 }

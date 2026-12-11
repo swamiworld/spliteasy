@@ -129,3 +129,21 @@ button.info.on { background:var(--accent); color:var(--bg); }
 .menu .mi { width:22px; text-align:center; }
 .group-head .head-actions { margin-left:auto; }
 .menu { max-width:calc(100vw - 24px); } .menu button { white-space:normal; }
+/* Settle-ups, QR, feedback, admin */
+.settle-card { margin:14px 0; }
+.settle-card .list li { gap:8px; }
+.between.wrap { flex-wrap:wrap; }
+.full { flex-basis:100%; }
+.btnlike.wa { background:#25d366; color:#fff; border-color:#25d366; }
+.btnlike.wa:hover { filter:brightness(.95); }
+img.qr { background:#fff; padding:8px; border-radius:12px; }
+.qrbox { display:grid; justify-items:center; gap:8px; margin:8px 0; text-align:center; }
+textarea { width:100%; box-sizing:border-box; font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); resize:vertical; margin:8px 0 2px; }
+.right { text-align:right; }
+.footer button.link { font-size:inherit; }
+.admin td small { display:block; font-size:11px; color:var(--muted); font-weight:400; }
+.admin li.done { opacity:.6; }
+.fb-msg { white-space:pre-wrap; margin:6px 0; }
+.uid code { font-size:11px; user-select:all; }
+.admin td:first-child { min-width:110px; }
+@media (max-width:600px) { .admin table.bal td:first-child small { display:none; } .admin .bal th, .admin .bal td { padding-left:6px; padding-right:6px; } }

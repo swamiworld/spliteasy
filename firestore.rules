@@ -17,6 +17,10 @@ service cloud.firestore {
         || (!(creator in g.memberIds) && me() == g.memberIds[0]));
     }
     function soleMember(gid) { return memberIds(gid) == [me()]; }
+    // The app operator (the person running SplitEzy), by Firebase user ID. Must match ADMIN_UIDS in src/appConfig.ts.
+    // Can count users, groups and expenses for the usage page, and read feedback.
+    function isAppAdmin() { return signedIn() && me() in ['ADMIN_UID_NOT_SET']; }
+    function upiId(v) { return v is string && v.size() <= 100 && v.matches('^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$'); }
     function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
     function token(v) { return v is string && v.size() >= 20 && v.size() <= 64; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
@@ -26,13 +30,14 @@ service cloud.firestore {
         && (!(me() in request.resource.data.members) || validMember(request.resource.data.members[me()]));
     }
     function validMember(m) {
-      return m is map && m.keys().hasOnly(['name', 'photo', 'left'])
-        && str(m.name, 40) && (!('photo' in m) || m.photo is string);
+      return m is map && m.keys().hasOnly(['name', 'photo', 'left', 'upi'])
+        && str(m.name, 40) && (!('photo' in m) || m.photo is string)
+        && (!('upi' in m) || m.upi == '' || upiId(m.upi));
     }
 
     match /groups/{gid} {
       // Only members can see a group. Joining goes through /invites.
-      allow get, list: if signedIn() && me() in resource.data.memberIds;
+      allow get, list: if signedIn() && (me() in resource.data.memberIds || isAppAdmin());
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['name', 'memberIds', 'members', 'createdAt', 'createdBy', 'inviteToken'])
@@ -51,6 +56,10 @@ service cloud.firestore {
           && (!('name' in changed()) || str(request.resource.data.name, 60))
           && (!('inviteToken' in request.resource.data) || token(request.resource.data.inviteToken))
           && onlyMyMemberEntry())
+        // A member notes when the group was last used (for the operator's active-groups count).
+        || (me() in resource.data.memberIds
+          && changed().hasOnly(['lastActivity'])
+          && request.resource.data.lastActivity is int)
         // A member leaves: removes only themselves.
         || (me() in resource.data.memberIds
           && changed().hasOnly(['memberIds', 'members'])
@@ -91,7 +100,7 @@ service cloud.firestore {
       function canChange(e) { return me() == e.createdBy || isAdmin(gid); }
 
       match /expenses/{eid} {
-        allow read: if isMember(gid);
+        allow read: if isMember(gid) || isAppAdmin();
         allow delete: if isMember(gid) && (canChange(resource.data) || soleMember(gid));
         allow create: if isMember(gid) && validExpense() && request.resource.data.createdBy == me();
         allow update: if isMember(gid) && validExpense() && canChange(resource.data)
@@ -128,13 +137,46 @@ service cloud.firestore {
       }
     }
 
-    // Private per-user list settings (which groups are hidden). Only the owner can see or change them.
+    // Private per-user settings: hidden groups, my UPI ID (copied into my groups so members can pay me),
+    // and when I last used the app (for the operator's active-users count).
     match /users/{uid} {
-      allow read, delete: if signedIn() && me() == uid;
+      allow read: if signedIn() && (me() == uid || isAppAdmin());
+      allow delete: if signedIn() && me() == uid;
       allow create, update: if signedIn() && me() == uid
-        && request.resource.data.keys().hasOnly(['hidden'])
-        && request.resource.data.hidden is list
-        && request.resource.data.hidden.size() <= 200;
+        && request.resource.data.keys().hasOnly(['hidden', 'upi', 'lastSeen'])
+        && (!('hidden' in request.resource.data) || (request.resource.data.hidden is list && request.resource.data.hidden.size() <= 200))
+        && (!('upi' in request.resource.data) || request.resource.data.upi == '' || upiId(request.resource.data.upi))
+        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int);
+
+      // Devices that get notifications (Firebase Cloud Messaging tokens). Read by the server function.
+      match /tokens/{tid} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid
+          && request.resource.data.keys().hasOnly(['token', 'at', 'ua'])
+          && str(request.resource.data.token, 4096) && request.resource.data.at is int
+          && (!('ua' in request.resource.data) || request.resource.data.ua is string);
+      }
+    }
+
+    // Suggestions and problem reports. Anyone signed in can send; only the operator can read them.
+    match /feedback/{fid} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'kind', 'message', 'contact', 'at', 'page', 'status'])
+        && request.resource.data.uid == me()
+        && request.resource.data.kind in ['suggestion', 'problem', 'other']
+        && str(request.resource.data.message, 2000)
+        && str(request.resource.data.name, 60)
+        && (!('contact' in request.resource.data) || request.resource.data.contact is string && request.resource.data.contact.size() <= 100)
+        && (!('page' in request.resource.data) || request.resource.data.page is string && request.resource.data.page.size() <= 200)
+        && request.resource.data.at is int
+        && request.resource.data.status == 'new';
+      allow read, delete: if isAppAdmin();
+      allow update: if isAppAdmin() && changed().hasOnly(['status']) && request.resource.data.status in ['new', 'done'];
+    }
+
+    // Usage page: the operator counts expenses across all groups.
+    match /{path=**}/expenses/{eid} {
+      allow read: if isAppAdmin();
     }
 
     // Invite links: #/i/{token}. Anyone signed in who has the token can look up

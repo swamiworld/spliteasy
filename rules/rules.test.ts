@@ -6,7 +6,11 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   arrayRemove, arrayUnion, deleteDoc, doc, getDoc, getDocs, collection, query, where, setDoc, updateDoc, writeBatch,
+  addDoc, collectionGroup, getCountFromServer,
 } from 'firebase/firestore';
+import { ADMIN_UIDS } from '../src/appConfig';
+
+const ADMIN = ADMIN_UIDS[0];
 
 let env: RulesTestEnvironment;
 const TOKEN = 'tok_aaaaaaaaaaaaaaaaaaaa';
@@ -252,5 +256,70 @@ describe('bills and log', () => {
     await assertFails(deleteDoc(doc(db('alice'), 'groups', G, 'log', 'l1')));
     await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'groups', G), { memberIds: ['alice'] }));
     await assertSucceeds(deleteDoc(doc(db('alice'), 'groups', G, 'log', 'l1')));
+  });
+});
+
+describe('operator (app admin)', () => {
+  it('ADMIN_UIDS in appConfig matches isAppAdmin() in the rules', () => {
+    const m = readFileSync('firestore.rules', 'utf8').match(/function isAppAdmin\(\)[^\n]*in (\[[^\]]*\])/);
+    if (!m) throw new Error('isAppAdmin() not found');
+    const inRules = JSON.parse(m[1].replace(/'/g, '"'));
+    if (JSON.stringify(inRules) !== JSON.stringify(ADMIN_UIDS)) throw new Error(`rules ${m[1]} vs appConfig ${ADMIN_UIDS}`);
+  });
+
+  it('can count users, groups and expenses; others cannot', async () => {
+    await assertSucceeds(getCountFromServer(collection(db(ADMIN), 'groups')));
+    await assertSucceeds(getCountFromServer(collection(db(ADMIN), 'users')));
+    await assertSucceeds(getCountFromServer(query(collectionGroup(db(ADMIN), 'expenses'), where('type', '==', 'expense'))));
+    await assertFails(getCountFromServer(collection(db('alice'), 'groups')));
+    await assertFails(getCountFromServer(collection(db('alice'), 'users')));
+    await assertFails(getCountFromServer(collectionGroup(db('alice'), 'expenses')));
+  });
+});
+
+describe('UPI IDs, usage and notifications', () => {
+  it('members can add a valid UPI ID to their own entry only', async () => {
+    await assertSucceeds(updateDoc(doc(db('bob'), 'groups', G), { 'members.bob.upi': 'bob.k@okhdfcbank' }));
+    await assertFails(updateDoc(doc(db('bob'), 'groups', G), { 'members.bob.upi': 'not a upi' }));
+    await assertFails(updateDoc(doc(db('bob'), 'groups', G), { 'members.alice.upi': 'bob@ybl' }));
+  });
+
+  it('members record when the group was last used', async () => {
+    await assertSucceeds(updateDoc(doc(db('bob'), 'groups', G), { lastActivity: Date.now() }));
+    await assertFails(updateDoc(doc(db('eve'), 'groups', G), { lastActivity: Date.now() }));
+    await assertFails(updateDoc(doc(db('bob'), 'groups', G), { lastActivity: 'now' }));
+  });
+
+  it('user doc: own UPI and last-seen only; the operator can read', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'users', 'bob'), { upi: 'bob@ybl', lastSeen: 5 }, { merge: true }));
+    await assertFails(setDoc(doc(db('bob'), 'users', 'bob'), { upi: 'bob' }, { merge: true }));
+    await assertFails(setDoc(doc(db('bob'), 'users', 'bob'), { admin: true }, { merge: true }));
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'users', 'bob')));
+    await assertFails(getDoc(doc(db('alice'), 'users', 'bob')));
+  });
+
+  it('notification tokens are private to their owner', async () => {
+    const t = { token: 'fcm-token-abc', at: 1, ua: 'test' };
+    await assertSucceeds(setDoc(doc(db('bob'), 'users', 'bob', 'tokens', 't1'), t));
+    await assertFails(setDoc(doc(db('alice'), 'users', 'bob', 'tokens', 't2'), t));
+    await assertFails(getDoc(doc(db('alice'), 'users', 'bob', 'tokens', 't1')));
+    await assertFails(getDoc(doc(db(ADMIN), 'users', 'bob', 'tokens', 't1')));
+    await assertSucceeds(deleteDoc(doc(db('bob'), 'users', 'bob', 'tokens', 't1')));
+  });
+});
+
+describe('feedback', () => {
+  const fb = (extra: object = {}) => ({ uid: 'bob', name: 'Bob', kind: 'suggestion', message: 'Add dark mode', at: 1, status: 'new', ...extra });
+  it('anyone signed in can send; only the operator can read and manage', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'feedback', 'f1'), fb({ contact: 'bob@example.com', page: '#/' })));
+    await assertFails(addDoc(collection(db('bob'), 'feedback'), fb({ uid: 'alice' })));
+    await assertFails(addDoc(collection(db('bob'), 'feedback'), fb({ kind: 'spam' })));
+    await assertFails(addDoc(collection(db('bob'), 'feedback'), fb({ status: 'done' })));
+    await assertFails(addDoc(collection(anon(), 'feedback'), fb()));
+    await assertFails(getDoc(doc(db('bob'), 'feedback', 'f1')));
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'feedback', 'f1')));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'feedback', 'f1'), { status: 'done' }));
+    await assertFails(updateDoc(doc(db(ADMIN), 'feedback', 'f1'), { message: 'x' }));
+    await assertSucceeds(deleteDoc(doc(db(ADMIN), 'feedback', 'f1')));
   });
 });

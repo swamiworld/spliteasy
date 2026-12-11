@@ -23,7 +23,16 @@ export const APP = {
 
   /** reCAPTCHA v3 site key for Firebase App Check. Empty = App Check off. */
   appCheckSiteKey: '',
+
+  /** Firebase notifications (web push): the public "Web Push certificate" key pair from Cloud Messaging settings. */
+  vapidKey: '',
 };
+
+/**
+ * Firebase user IDs of the app operator(s), who see the Usage and Feedback page.
+ * Must match isAppAdmin() in firestore.rules (a test checks this).
+ */
+export const ADMIN_UIDS = ['ADMIN_UID_NOT_SET'];
 
 /** Hard limits, mirrored in firestore.rules. */
 export const LIMITS = {

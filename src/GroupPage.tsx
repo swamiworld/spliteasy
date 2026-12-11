@@ -3,6 +3,8 @@ import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
 import { adminOf, canChange, deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
 import Modal from './Modal';
+import { InviteQrModal, SettleCard, UpiModal } from './Settle';
+import type { Transfer } from './balances';
 import { markVisited } from './recent';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { describe, LogEntry, LogKind } from './changes';
@@ -11,7 +13,7 @@ import { fmtDate, fmtDateTime, toISODate } from './dates';
 import ExpenseForm from './ExpenseForm';
 
 type Tab = 'summary' | 'expenses';
-type FormState = null | { kind: 'expense' | 'settlement'; existing?: Expense };
+type FormState = null | { kind: 'expense' | 'settlement'; existing?: Expense; preset?: Transfer };
 
 export default function GroupPage({ id, user }: { id: string; user: User }) {
   const [group, setGroup] = useState<Group | null | undefined>(undefined);
@@ -22,6 +24,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
   const [showAllLog, setShowAllLog] = useState(false);
   const [logFilter, setLogFilter] = useState<LogKind | 'all'>('amount');
   const [showInfo, setShowInfo] = useState(false);
+  const [popup, setPopup] = useState<null | 'qr' | 'upi'>(null);
   const [viewing, setViewing] = useState<Expense | null>(null);
 
   const [hidden, setHiddenIds] = useState<string[]>([]);
@@ -120,7 +123,9 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
           <button onClick={() => setForm({ kind: 'settlement' })}>Settle up</button>
           <MoreMenu items={[
             { icon: '👥', label: 'Invite people', onClick: shareInvite },
+            { icon: '🔳', label: 'Invite with QR code', onClick: () => setPopup('qr') },
             { icon: '🔗', label: 'Reset invite link', onClick: newLink },
+            { icon: '💳', label: group.members[user.uid]?.upi ? `My UPI ID (${group.members[user.uid].upi})` : 'Add my UPI ID', onClick: () => setPopup('upi') },
             { icon: '✏️', label: `Edit my name (${myName})`, onClick: editName },
             { icon: isHidden ? '👁️' : '🙈', label: isHidden ? 'Show in my list' : 'Hide from my list', onClick: toggleHidden },
             { icon: '🚪', label: 'Leave group', onClick: leave, danger: true },
@@ -137,7 +142,10 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
       {group.memberIds.length === 1 && (
         <div className="notice between">
           <span>Only you are in this group so far.</span>
-          <button className="primary" onClick={shareInvite}>👥 Invite people</button>
+          <span className="row tight">
+            <button className="primary" onClick={shareInvite}>👥 Invite people</button>
+            <button onClick={() => setPopup('qr')}>🔳 QR code</button>
+          </span>
         </div>
       )}
 
@@ -168,6 +176,9 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
               </tbody>
             </table>
           </div>
+
+          <SettleCard group={group} transfers={transfers} user={user} myName={myName} name={name}
+            onRecord={(t) => setForm({ kind: 'settlement', preset: t })} />
 
           <h3>Recent transactions</h3>
           {expenses.length === 0 && <p className="muted">Nothing yet.</p>}
@@ -204,13 +215,15 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
         <ExpensesTab group={group} expenses={expenses} {...listProps} />
       )}
 
+      {popup === 'qr' && <InviteQrModal group={group} link={invite} onClose={() => setPopup(null)} />}
+      {popup === 'upi' && <UpiModal user={user} onClose={() => setPopup(null)} />}
       {viewing && <BillViewer gid={id} expense={viewing} onClose={() => setViewing(null)} />}
 
       {form && (
         <ExpenseForm
-          key={form.existing?.id ?? form.kind}
+          key={form.existing?.id ?? form.kind + (form.preset?.to ?? '')}
           group={group} user={user} kind={form.kind} transfers={transfers}
-          existing={form.existing} onClose={() => setForm(null)}
+          existing={form.existing} preset={form.preset} onClose={() => setForm(null)}
         />
       )}
     </main>

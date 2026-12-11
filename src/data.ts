@@ -1,4 +1,5 @@
 import {
+  getCountFromServer, count, QueryConstraint, addDoc, collectionGroup, deleteField,
   arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
   setDoc, updateDoc, where, serverTimestamp, writeBatch, DocumentReference, FieldPath, getAggregateFromServer, sum,
 } from 'firebase/firestore';
@@ -7,11 +8,12 @@ import { db } from './firebase';
 import { netBalances, Expense } from './balances';
 import { kindsOf, snap, LogEntry, LogKind, Snap } from './changes';
 import { LIMITS } from './appConfig';
+import { isUpiId } from './upi';
 
-export interface Member { name: string; photo?: string; left?: boolean }
+export interface Member { name: string; photo?: string; left?: boolean; upi?: string }
 export interface Group {
   id: string; name: string; memberIds: string[]; members: Record<string, Member>;
-  inviteToken?: string; createdBy?: string; createdAt?: number;
+  inviteToken?: string; createdBy?: string; createdAt?: number; lastActivity?: number;
 }
 
 /** Mirrors isAdmin() in firestore.rules: the creator while still a member, else the first member. */
@@ -25,13 +27,36 @@ export type ExpenseData = Omit<Expense, 'id'>;
 
 const toGroup = (id: string, d: any): Group => ({
   id, name: d.name, memberIds: d.memberIds ?? [], members: d.members ?? {},
-  inviteToken: d.inviteToken, createdBy: d.createdBy,
+  inviteToken: d.inviteToken, createdBy: d.createdBy, lastActivity: d.lastActivity,
   createdAt: typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : undefined,
 });
 // Only the Google display name and photo are shared with the group, never the email.
-const memberOf = (u: User): Member => ({
-  name: (u.displayName || 'Member').slice(0, LIMITS.memberName), photo: u.photoURL || '',
+const memberOf = (u: User, upi = ''): Member => ({
+  name: (u.displayName || 'Member').slice(0, LIMITS.memberName), photo: u.photoURL || '', ...(upi ? { upi } : {}),
 });
+
+/** My saved UPI ID ('' if none). */
+export async function getMyUpi(uid: string): Promise<string> {
+  try { return ((await getDoc(doc(db, 'users', uid))).data()?.upi as string) || ''; } catch { return ''; }
+}
+
+/** Saves my UPI ID and copies it into every group I am in, so members can pay me. '' removes it. */
+export async function setMyUpi(uid: string, upi: string) {
+  upi = upi.trim();
+  if (upi && !isUpiId(upi)) throw new Error('That does not look like a UPI ID (for example name@okhdfcbank).');
+  await setDoc(doc(db, 'users', uid), { upi }, { merge: true });
+  for (const g of await myGroups(uid))
+    await updateDoc(doc(db, 'groups', g.id), { [`members.${uid}.upi`]: upi || deleteField() });
+}
+
+/** Notes that I used the app today (at most every 12 hours per device), for the operator's active-users count. */
+export function touchLastSeen(uid: string) {
+  const key = `splitezy-seen-${uid}`;
+  const last = Number(localStorage.getItem(key) || 0);
+  if (Date.now() - last < 12 * 3600_000) return;
+  setDoc(doc(db, 'users', uid), { lastSeen: Date.now() }, { merge: true })
+    .then(() => localStorage.setItem(key, String(Date.now()))).catch(() => {});
+}
 
 /** 128-bit random, URL-safe invite token. */
 export function newToken(): string {
@@ -53,7 +78,7 @@ export async function createGroup(name: string, u: User) {
   const tok = newToken();
   const batch = writeBatch(db);
   batch.set(ref, {
-    name: name.slice(0, LIMITS.groupName), memberIds: [u.uid], members: { [u.uid]: memberOf(u) },
+    name: name.slice(0, LIMITS.groupName), memberIds: [u.uid], members: { [u.uid]: memberOf(u, await getMyUpi(u.uid)) },
     createdAt: serverTimestamp(), createdBy: u.uid, inviteToken: tok,
   });
   batch.set(doc(db, 'invites', tok), { groupId: ref.id, groupName: name.slice(0, LIMITS.groupName) });
@@ -89,7 +114,7 @@ export async function joinGroup(inv: Invite, tok: string, u: User) {
     if (g.exists() && (g.data().memberIds ?? []).includes(u.uid)) return;
   } catch { /* not a member yet: reading is not allowed */ }
   await updateDoc(doc(db, 'groups', inv.groupId), {
-    memberIds: arrayUnion(u.uid), [`members.${u.uid}`]: memberOf(u), joinToken: tok,
+    memberIds: arrayUnion(u.uid), [`members.${u.uid}`]: memberOf(u, await getMyUpi(u.uid)), joinToken: tok,
   });
 }
 
@@ -219,6 +244,7 @@ export async function unsettledGroups(uid: string): Promise<{ group: Group; bala
 /** Removes me from every group (deleting groups I am alone in). Run before deleting the auth user. */
 export async function eraseMyData(uid: string) {
   for (const g of await myGroups(uid)) await leaveGroup(g, uid, true);
+  for (const t of (await getDocs(collection(db, 'users', uid, 'tokens')).catch(() => null))?.docs ?? []) await deleteDoc(t.ref).catch(() => {});
   await deleteDoc(doc(db, 'users', uid)).catch(() => {});
 }
 
@@ -262,6 +288,7 @@ export async function saveExpense(
   };
   batch.set(expRef, full);
   batch.set(logRef, entry);
+  batch.update(doc(db, 'groups', gid), { lastActivity: now });
   await batch.commit();
 }
 
@@ -273,5 +300,40 @@ export async function deleteExpense(gid: string, e: Expense, actor: { uid: strin
     action: 'delete', expenseId: e.id, by: actor.uid, byName: actor.name, at: Date.now(),
     description: e.description, amount: e.amount, before: snap(e),
   } satisfies Omit<LogEntry, 'id'>);
+  batch.update(doc(db, 'groups', gid), { lastActivity: Date.now() });
   await batch.commit();
+}
+
+// ---- Feedback ----
+
+export type FeedbackKind = 'suggestion' | 'problem' | 'other';
+export interface Feedback {
+  id: string; uid: string; name: string; kind: FeedbackKind; message: string;
+  contact?: string; at: number; page?: string; status: 'new' | 'done';
+}
+
+export const sendFeedback = (f: Omit<Feedback, 'id' | 'status' | 'at'>) =>
+  addDoc(collection(db, 'feedback'), { ...f, at: Date.now(), status: 'new' });
+
+export function watchFeedback(cb: (f: Feedback[]) => void, onErr: (e: Error) => void) {
+  return onSnapshot(query(collection(db, 'feedback'), orderBy('at', 'desc'), limit(200)),
+    (s) => cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Feedback, 'id'>) }))), onErr);
+}
+export const setFeedbackStatus = (id: string, status: 'new' | 'done') => updateDoc(doc(db, 'feedback', id), { status });
+export const deleteFeedback = (id: string) => deleteDoc(doc(db, 'feedback', id));
+
+// ---- Operator usage numbers (aggregation queries: cheap, no documents are downloaded) ----
+
+export interface Usage { users: number; groups: number; expenses: number; amount: number }
+
+/** Totals since `since` (ms), or for all time when since is 0. */
+export async function usageSince(since: number): Promise<Usage> {
+  const after = (f: string): QueryConstraint[] => (since ? [where(f, '>=', since)] : []);
+  const exp = query(collectionGroup(db, 'expenses'), where('type', '==', 'expense'), ...after('createdAt'));
+  const [users, groups, e] = await Promise.all([
+    getCountFromServer(query(collection(db, 'users'), ...after('lastSeen'))),
+    getCountFromServer(query(collection(db, 'groups'), ...after('lastActivity'))),
+    getAggregateFromServer(exp, { n: count(), v: sum('amount') }),
+  ]);
+  return { users: users.data().count, groups: groups.data().count, expenses: e.data().n, amount: e.data().v };
 }

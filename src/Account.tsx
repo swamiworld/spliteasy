@@ -1,12 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deleteUser, GoogleAuthProvider, reauthenticateWithPopup, User } from 'firebase/auth';
-import { eraseMyData, unsettledGroups, Group } from './data';
+import { eraseMyData, getMyUpi, unsettledGroups, Group } from './data';
+import { UpiModal } from './Settle';
+import { disablePush, enablePush, pushState, PushState } from './push';
 import { fmt } from './money';
 import { APP } from './appConfig';
 
 export default function Account({ user }: { user: User }) {
   const [status, setStatus] = useState('');
   const [blocked, setBlocked] = useState<{ group: Group; balance: number }[]>([]);
+  const [upi, setUpi] = useState<string | null>(null);
+  const [editUpi, setEditUpi] = useState(false);
+  const [push, setPush] = useState<PushState>(pushState());
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => { getMyUpi(user.uid).then(setUpi); }, [user.uid]);
+
+  async function togglePush() {
+    setPushBusy(true);
+    try { push === 'on' ? await disablePush(user.uid) : await enablePush(user.uid); } catch (e: any) { alert(e.message); }
+    setPush(pushState()); setPushBusy(false);
+  }
 
   async function remove() {
     const typed = prompt(
@@ -42,9 +55,29 @@ export default function Account({ user }: { user: User }) {
       <ul className="list">
         <li className="between"><span className="muted">Name</span><span>{user.displayName}</span></li>
         <li className="between"><span className="muted">Google account</span><span>{user.email}</span></li>
+        <li className="between">
+          <span className="muted">UPI ID</span>
+          <span>{upi === null ? '…' : upi || <span className="muted">not added</span>} <button className="link" onClick={() => setEditUpi(true)}>{upi ? 'Change' : 'Add'}</button></span>
+        </li>
+        {APP.vapidKey && <li className="between">
+          <span className="muted">Notifications</span>
+          <span>
+            {push === 'on' && <>On for this device <button className="link" disabled={pushBusy} onClick={togglePush}>Turn off</button></>}
+            {push === 'off' && <button className="primary" disabled={pushBusy} onClick={togglePush}>🔔 Turn on</button>}
+            {push === 'blocked' && <span className="muted small-text">Blocked in your browser's site settings</span>}
+            {push === 'needs-install' && <span className="muted small-text">Add {APP.name} to your Home Screen first (Share → Add to Home Screen), then open it from there</span>}
+            {push === 'unsupported' && <span className="muted small-text">Not available in this browser</span>}
+          </span>
+        </li>}
       </ul>
+      {editUpi && <UpiModal user={user} onClose={() => setEditUpi(false)} onSaved={setUpi} />}
       <p className="muted small-text">
         Your email is never shown to other members. They see the name you use in each group (change it from the group page) and your Google profile photo.
+      </p>
+
+      <p className="muted small-text">
+        Your UPI ID is shown to members of your groups so they can pay you. Notifications are sent when someone adds, edits or
+        deletes an expense that includes you.
       </p>
 
       <h3>Your data</h3>
@@ -67,6 +100,8 @@ export default function Account({ user }: { user: User }) {
         </div>
       )}
       <button className="danger-btn" disabled={!!status} onClick={remove}>{status || 'Delete my account'}</button>
+
+      <p className="muted small-text uid">User ID: <code>{user.uid}</code></p>
     </main>
   );
 }
