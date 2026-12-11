@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
-import { deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, watchExpenses, watchGroup, watchLog, Group } from './data';
+import { adminOf, canChange, deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
+import Modal from './Modal';
+import { markVisited } from './recent';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
-import { describe, LogEntry } from './changes';
+import { describe, LogEntry, LogKind } from './changes';
 import { fmt } from './money';
 import { fmtDate, fmtDateTime, toISODate } from './dates';
 import ExpenseForm from './ExpenseForm';
@@ -18,15 +20,20 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
   const [form, setForm] = useState<FormState>(null);
   const [tab, setTab] = useState<Tab>('summary');
   const [showAllLog, setShowAllLog] = useState(false);
+  const [logFilter, setLogFilter] = useState<LogKind | 'all'>('amount');
+  const [showInfo, setShowInfo] = useState(false);
   const [viewing, setViewing] = useState<Expense | null>(null);
 
+  const [hidden, setHiddenIds] = useState<string[]>([]);
   useEffect(() => watchGroup(id, setGroup), [id]);
+  useEffect(() => watchHidden(user.uid, setHiddenIds), [user.uid]);
   useEffect(() => watchExpenses(id, setExpenses), [id]);
   // Each log entry is a billed read, so only fetch them all when asked.
-  useEffect(() => watchLog(id, showAllLog ? 100 : 6, setLog), [id, showAllLog]);
+  useEffect(() => watchLog(id, showAllLog ? 100 : 6, logFilter === 'all' ? undefined : logFilter, setLog), [id, showAllLog, logFilter]);
 
   // Groups made before invite tokens existed get one the first time a member opens them.
   const isMember = !!group && group.memberIds.includes(user.uid);
+  useEffect(() => { if (isMember) markVisited(id); }, [id, isMember]);
   useEffect(() => {
     if (group && isMember && !group.inviteToken) resetInvite(group).catch(() => {});
   }, [group, isMember]);
@@ -67,6 +74,13 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
     if (!confirm('Create a new invite link? The old link stops working, so people who have it but have not joined yet will need the new one.')) return;
     try { await resetInvite(group!); alert('New invite link created. Use “Invite people” to share it.'); } catch (e: any) { alert(e.message); }
   }
+  const isHidden = hidden.includes(id);
+  async function toggleHidden() {
+    try {
+      await setHidden(user.uid, id, !isHidden);
+      if (!isHidden) location.hash = '#/';
+    } catch (e: any) { alert(e.message); }
+  }
   async function leave() {
     const mine = net[user.uid] ?? 0;
     if (mine !== 0)
@@ -89,15 +103,35 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
       deleteExpense(id, e, { uid: user.uid, name: myName }).catch((err) => alert(err.message));
   }
   const onEdit = (e: Expense) => setForm({ kind: e.type, existing: e });
+  const admin = adminOf(group);
+  const canEdit = (e: Expense) => canChange(group, e, user.uid);
+  const listProps = { name, onEdit, onDelete: remove, onBills: setViewing, canEdit, adminName: admin ? name(admin) : 'the admin' };
 
   return (
     <main>
       <a href="#/">← Groups</a>
-      <h2>{group.name}</h2>
+      <div className="group-head">
+        <h2>
+          {group.name}{' '}
+          <button className={`info ${showInfo ? 'on' : ''}`} aria-label="Group details" title="Group details" onClick={() => setShowInfo(!showInfo)}>i</button>
+        </h2>
+        <div className="head-actions">
+          <button className="primary" onClick={() => setForm({ kind: 'expense' })}>Add expense</button>
+          <button onClick={() => setForm({ kind: 'settlement' })}>Settle up</button>
+        </div>
+      </div>
+      {showInfo && (
+        <div className="infobox small-text">
+          <div>Created {group.createdBy ? <>by <b>{name(group.createdBy)}</b> </> : ''}{group.createdAt ? <>on {fmtDateTime(group.createdAt)}</> : ''}{!group.createdBy && !group.createdAt ? 'before details were recorded' : ''}</div>
+          <div>Admin: <b>{admin ? name(admin) : '—'}</b>. The admin can edit or delete anyone's entries; everyone else only their own.</div>
+          <div>{group.memberIds.length} {group.memberIds.length === 1 ? 'member' : 'members'}: {group.memberIds.map(name).join(', ')}</div>
+        </div>
+      )}
       <div className="row tight">
         <button className="link" onClick={shareInvite}>Invite people</button>
         <button className="link" onClick={newLink}>Reset invite link</button>
         <button className="link" onClick={editName}>Edit my name ({myName})</button>
+        <button className="link" onClick={toggleHidden}>{isHidden ? 'Show in my list' : 'Hide from my list'}</button>
         <button className="link danger" onClick={leave}>Leave group</button>
       </div>
 
@@ -106,18 +140,13 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
         <button className={tab === 'expenses' ? 'active' : ''} onClick={() => setTab('expenses')}>Expenses ({expenses.length})</button>
       </div>
 
-      <div className="row">
-        <button className="primary" onClick={() => setForm({ kind: 'expense' })}>Add expense</button>
-        <button onClick={() => setForm({ kind: 'settlement' })}>Settle up</button>
-      </div>
-
       {tab === 'summary' ? (
         <>
           <h3>Balances <span className="muted">(total {fmt(total)})</span></h3>
           <div className="list tablewrap">
             <table className="bal">
               <thead>
-                <tr><th>User</th><th>Amount spent</th><th>His share</th><th>Balance</th></tr>
+                <tr><th>User</th><th>Amount spent</th><th>User share</th><th>Balance</th></tr>
               </thead>
               <tbody>
                 {people.map((m) => (
@@ -147,11 +176,23 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
           <h3>Recent transactions</h3>
           {expenses.length === 0 && <p className="muted">Nothing yet.</p>}
-          <ExpenseList items={expenses.slice(0, 5)} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
+          <ExpenseList items={expenses.slice(0, 5)} {...listProps} />
           {expenses.length > 5 && <button className="link" onClick={() => setTab('expenses')}>View all {expenses.length} →</button>}
 
-          <h3>Change log</h3>
-          {log.length === 0 && <p className="muted">No activity recorded yet.</p>}
+          <div className="between log-head">
+            <h3>Change log</h3>
+            <div className="seg" role="group" aria-label="Filter change log">
+              {([['amount', 'Amount updates only'], ['split', 'Split updates only'], ['all', 'All']] as const).map(([k, label]) => (
+                <button key={k} className={logFilter === k ? 'on' : ''} onClick={() => { setLogFilter(k); setShowAllLog(false); }}>{label}</button>
+              ))}
+            </div>
+          </div>
+          {log.length === 0 && (
+            <p className="muted">
+              {logFilter === 'all' ? 'No activity recorded yet.' : `No ${logFilter === 'amount' ? 'amount' : 'split'} changes recorded yet.`}
+              {logFilter !== 'all' && <> Choose <b>All</b> to see additions and deletions.</>}
+            </p>
+          )}
           <ul className="list">
             {(showAllLog ? log : log.slice(0, 5)).map((l) => (
               <li key={l.id}>
@@ -165,7 +206,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
           )}
         </>
       ) : (
-        <ExpensesTab group={group} expenses={expenses} name={name} onEdit={onEdit} onDelete={remove} onBills={setViewing} />
+        <ExpensesTab group={group} expenses={expenses} {...listProps} />
       )}
 
       {viewing && <BillViewer gid={id} expense={viewing} onClose={() => setViewing(null)} />}
@@ -187,6 +228,8 @@ interface ListProps {
   onEdit: (e: Expense) => void;
   onDelete: (e: Expense) => void;
   onBills: (e: Expense) => void;
+  canEdit: (e: Expense) => boolean;
+  adminName: string;
 }
 
 function BillViewer({ gid, expense, onClose }: { gid: string; expense: Expense; onClose: () => void }) {
@@ -195,36 +238,52 @@ function BillViewer({ gid, expense, onClose }: { gid: string; expense: Expense; 
     Promise.all((expense.billIds ?? []).map((b) => loadBill(gid, b).catch(() => null))).then(setImgs);
   }, [gid, expense]);
   return (
-    <div className="modal" onClick={onClose}><div className="card" onClick={(e) => e.stopPropagation()}>
-      <div className="between"><h3>Bills · {expense.description}</h3><button onClick={onClose}>Close</button></div>
+    <Modal title={`Bills · ${expense.description}`} onClose={onClose} closeOnBackdrop>
       {imgs === null && <p className="muted">Loading…</p>}
       {imgs?.map((src, i) => (src ? <img key={i} className="bill" src={src} alt={`Bill ${i + 1}`} /> : <p key={i} className="err">Bill {i + 1} could not be loaded.</p>))}
-    </div></div>
+      <div className="row"><button onClick={onClose}>Close</button></div>
+    </Modal>
   );
 }
 
-function ExpenseList({ items, name, onEdit, onDelete, onBills }: ListProps) {
+function ExpenseList({ items, name, onEdit, onDelete, onBills, canEdit, adminName }: ListProps) {
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <ul className="list">
       {items.map((e) => (
-        <li key={e.id} className="between">
-          <span>
-            {e.type === 'settlement' ? '💸 ' : ''}{e.description || 'Expense'}
-            <span className="muted"> · {fmtDate(e.date)} · {name(e.paidBy)} paid</span>
-          </span>
-          <span className="nowrap">
-            {fmt(e.amount)}{' '}
-            {!!e.billIds?.length && <button className="link" aria-label="View bills" onClick={() => onBills(e)}>📎{e.billIds.length}</button>}
-            <button className="link" aria-label="Edit" onClick={() => onEdit(e)}>✎</button>
-            <button className="link" aria-label="Delete" onClick={() => onDelete(e)}>✕</button>
-          </span>
+        <li key={e.id}>
+          <div className="between">
+            <span>
+              {e.type === 'settlement' ? '💸 ' : ''}{e.description || 'Expense'}
+              <span className="muted"> · {fmtDate(e.date)} · {name(e.paidBy)} paid</span>
+            </span>
+            <span className="nowrap">
+              {fmt(e.amount)}{' '}
+              {!!e.billIds?.length && <button className="link" aria-label="View bills" onClick={() => onBills(e)}>📎{e.billIds.length}</button>}
+              <button className={`info sm ${open === e.id ? 'on' : ''}`} aria-label="Entry details" title="Who added it, and when" onClick={() => setOpen(open === e.id ? null : e.id)}>i</button>
+              {canEdit(e) && <>
+                <button className="link" aria-label="Edit" onClick={() => onEdit(e)}>✎</button>
+                <button className="link" aria-label="Delete" onClick={() => onDelete(e)}>✕</button>
+              </>}
+            </span>
+          </div>
+          {open === e.id && (
+            <div className="entry-info small-text muted">
+              <div>Added by <b>{name(e.createdBy)}</b>{e.createdAt ? <> on {fmtDateTime(e.createdAt)}</> : ''}</div>
+              <div>{e.updatedAt
+                ? <>Last changed by <b>{e.updatedBy ? name(e.updatedBy) : 'someone'}</b> on {fmtDateTime(e.updatedAt)}</>
+                : 'Not changed since it was added.'}</div>
+              {!canEdit(e) && <div>Only {name(e.createdBy)} or the admin ({adminName}) can change this entry.</div>}
+            </div>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { group: Group; expenses: Expense[] } & Omit<ListProps, 'items'>) {
+function ExpensesTab({ group, expenses, ...listProps }: { group: Group; expenses: Expense[] } & Omit<ListProps, 'items'>) {
+  const { name } = listProps;
   const [text, setText] = useState('');
   const [payer, setPayer] = useState('');
   const [from, setFrom] = useState('');
@@ -282,24 +341,26 @@ function ExpensesTab({ group, expenses, name, onEdit, onDelete, onBills }: { gro
         <span className="muted">{filtered.length} of {expenses.length} · spent {fmt(total)}</span>
         {active && <button className="link" onClick={() => { setText(''); setPayer(''); setFrom(''); setTo(''); }}>Clear filters</button>}
       </div>
-      <div className="row tight">
-        <button disabled={pdfBusy || filtered.length === 0} onClick={exportPdf}>{pdfBusy ? 'Preparing PDF…' : '⬇ Download PDF'}</button>
-      </div>
-      <div className="row tight options">
-        <label className="check"><input type="checkbox" checked={withHistory} onChange={(e) => setWithHistory(e.target.checked)} /> Include change history</label>
-        {anyBills && (
-          <label className="check"><input type="checkbox" checked={withBills} onChange={(e) => setWithBills(e.target.checked)} /> Include bills</label>
-        )}
-        {anyBills && withBills && (
-          <label className="check">per page
-            <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value) as 1 | 2 | 4)}>
-              <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
-            </select>
-          </label>
-        )}
-      </div>
+      <fieldset className="dlbox">
+        <legend>Download</legend>
+        <div className="row tight options">
+          <label className="check"><input type="checkbox" checked={withHistory} onChange={(e) => setWithHistory(e.target.checked)} /> Include change history</label>
+          {anyBills && (
+            <label className="check"><input type="checkbox" checked={withBills} onChange={(e) => setWithBills(e.target.checked)} /> Include bills</label>
+          )}
+          {anyBills && withBills && (
+            <label className="check">per page
+              <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value) as 1 | 2 | 4)}>
+                <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
+              </select>
+            </label>
+          )}
+        </div>
+        <button className="primary" disabled={pdfBusy || filtered.length === 0} onClick={exportPdf}>{pdfBusy ? 'Preparing PDF…' : '⬇ Download PDF'}</button>
+        <div className="muted small-text">Uses the filters above{active ? ` (${filtered.length} of ${expenses.length} entries)` : ''}.</div>
+      </fieldset>
       {filtered.length === 0 && <p className="muted">No matching entries.</p>}
-      <ExpenseList items={filtered} name={name} onEdit={onEdit} onDelete={onDelete} onBills={onBills} />
+      <ExpenseList items={filtered} {...listProps} />
     </>
   );
 }

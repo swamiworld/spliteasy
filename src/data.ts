@@ -1,23 +1,32 @@
 import {
   arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
-  updateDoc, where, serverTimestamp, writeBatch, DocumentReference,
+  setDoc, updateDoc, where, serverTimestamp, writeBatch, DocumentReference, FieldPath, getAggregateFromServer, sum,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db } from './firebase';
 import { netBalances, Expense } from './balances';
-import { snap, LogEntry, Snap } from './changes';
+import { kindsOf, snap, LogEntry, LogKind, Snap } from './changes';
 import { LIMITS } from './appConfig';
 
 export interface Member { name: string; photo?: string; left?: boolean }
 export interface Group {
   id: string; name: string; memberIds: string[]; members: Record<string, Member>;
-  inviteToken?: string; createdBy?: string;
+  inviteToken?: string; createdBy?: string; createdAt?: number;
 }
+
+/** Mirrors isAdmin() in firestore.rules: the creator while still a member, else the first member. */
+export function adminOf(g: Group): string | undefined {
+  return g.createdBy && g.memberIds.includes(g.createdBy) ? g.createdBy : g.memberIds[0];
+}
+
+/** Whether I may edit or delete an expense: I added it, or I am the group admin. */
+export const canChange = (g: Group, e: { createdBy: string }, uid: string) => e.createdBy === uid || adminOf(g) === uid;
 export type ExpenseData = Omit<Expense, 'id'>;
 
 const toGroup = (id: string, d: any): Group => ({
   id, name: d.name, memberIds: d.memberIds ?? [], members: d.members ?? {},
   inviteToken: d.inviteToken, createdBy: d.createdBy,
+  createdAt: typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : undefined,
 });
 // Only the Google display name and photo are shared with the group, never the email.
 const memberOf = (u: User): Member => ({
@@ -99,11 +108,24 @@ export function watchExpenses(gid: string, cb: (e: Expense[]) => void) {
 }
 
 const toLog = (d: { id: string; data: () => any }): LogEntry => ({ id: d.id, ...(d.data() as Omit<LogEntry, 'id'>) });
-const logQuery = (gid: string, n: number) => query(collection(db, 'groups', gid, 'log'), orderBy('at', 'desc'), limit(n));
+const logQuery = (gid: string, n: number, kind?: LogKind) => {
+  const col = collection(db, 'groups', gid, 'log');
+  return kind
+    ? query(col, where('kinds', 'array-contains', kind), orderBy('at', 'desc'), limit(n))
+    : query(col, orderBy('at', 'desc'), limit(n));
+};
 
-/** Live change log, newest first. Keep n small: every entry is a billed read. */
-export function watchLog(gid: string, n: number, cb: (l: LogEntry[]) => void) {
-  return onSnapshot(logQuery(gid, n), (s) => cb(s.docs.map(toLog)), () => cb([]));
+/**
+ * Live change log, newest first, optionally only edits that changed the amount or the split.
+ * Keep n small: every entry is a billed read.
+ */
+export function watchLog(gid: string, n: number, kind: LogKind | undefined, cb: (l: LogEntry[]) => void) {
+  return onSnapshot(logQuery(gid, n, kind), (s) => cb(s.docs.map(toLog)), async () => {
+    // The filtered query needs an index; until it exists, filter the latest entries here instead.
+    if (!kind) return cb([]);
+    const all = await fetchLog(gid, 100).catch(() => []);
+    cb(all.filter((l) => l.before && l.after && kindsOf(l.before, l.after).includes(kind)).slice(0, n));
+  });
 }
 
 export async function fetchLog(gid: string, n = 100): Promise<LogEntry[]> {
@@ -151,6 +173,33 @@ export async function leaveGroup(g: Group, uid: string, anonymise = false) {
   });
 }
 
+/**
+ * My balance in a group (positive = I get back), for the groups list. Uses two server-side sums, which
+ * cost about one read each instead of reading every expense; falls back to reading them if sums fail.
+ */
+export async function myBalanceQuick(g: Group, uid: string): Promise<number> {
+  const col = collection(db, 'groups', g.id, 'expenses');
+  try {
+    const [paid, owed] = await Promise.all([
+      getAggregateFromServer(query(col, where('paidBy', '==', uid)), { v: sum('amount') }),
+      getAggregateFromServer(col, { v: sum(new FieldPath('splits', uid)) }),
+    ]);
+    return Math.round(paid.data().v - owed.data().v);
+  } catch {
+    return myBalance(g, uid);
+  }
+}
+
+// ---- Private list settings: users/{uid} = { hidden: groupId[] } ----
+
+export function watchHidden(uid: string, cb: (hidden: string[]) => void) {
+  return onSnapshot(doc(db, 'users', uid), (s) => cb((s.data()?.hidden as string[]) ?? []), () => cb([]));
+}
+
+/** Hides a group from my list (or shows it again). Only affects me. */
+export const setHidden = (uid: string, gid: string, hide: boolean) =>
+  setDoc(doc(db, 'users', uid), { hidden: hide ? arrayUnion(gid) : arrayRemove(gid) }, { merge: true });
+
 export async function myGroups(uid: string): Promise<Group[]> {
   const s = await getDocs(query(collection(db, 'groups'), where('memberIds', 'array-contains', uid)));
   return s.docs.map((d) => toGroup(d.id, d.data()));
@@ -170,6 +219,7 @@ export async function unsettledGroups(uid: string): Promise<{ group: Group; bala
 /** Removes me from every group (deleting groups I am alone in). Run before deleting the auth user. */
 export async function eraseMyData(uid: string) {
   for (const g of await myGroups(uid)) await leaveGroup(g, uid, true);
+  await deleteDoc(doc(db, 'users', uid)).catch(() => {});
 }
 
 export interface BillChanges {
@@ -200,11 +250,15 @@ export async function saveExpense(
   });
   for (const b of bills.remove) batch.delete(doc(db, 'groups', gid, 'bills', b));
 
-  const full: ExpenseData = { ...data, billIds: [...bills.keep, ...newIds] };
+  const now = Date.now();
+  const full: ExpenseData = {
+    ...data, billIds: [...bills.keep, ...newIds],
+    ...(before ? { updatedBy: actor.uid, updatedAt: now } : {}),
+  };
   const entry: Omit<LogEntry, 'id'> = {
-    action: before ? 'edit' : 'add', expenseId: expRef.id, by: actor.uid, byName: actor.name, at: Date.now(),
+    action: before ? 'edit' : 'add', expenseId: expRef.id, by: actor.uid, byName: actor.name, at: now,
     description: full.description, amount: full.amount, after: snap(full),
-    ...(before ? { before } : {}),
+    ...(before ? { before, kinds: kindsOf(before, snap(full)) } : {}),
   };
   batch.set(expRef, full);
   batch.set(logRef, entry);

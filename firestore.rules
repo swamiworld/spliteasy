@@ -8,6 +8,15 @@ service cloud.firestore {
     function groupPath(gid) { return /databases/$(database)/documents/groups/$(gid); }
     function memberIds(gid) { return get(groupPath(gid)).data.memberIds; }
     function isMember(gid) { return signedIn() && me() in memberIds(gid); }
+    // The group admin is its creator while they are still a member; otherwise (older groups without
+    // createdBy, or the creator left) the longest-standing member, i.e. the first in memberIds.
+    function isAdmin(gid) {
+      let g = get(groupPath(gid)).data;
+      let creator = g.get('createdBy', '');
+      return signedIn() && ((creator in g.memberIds && me() == creator)
+        || (!(creator in g.memberIds) && me() == g.memberIds[0]));
+    }
+    function soleMember(gid) { return memberIds(gid) == [me()]; }
     function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
     function token(v) { return v is string && v.size() >= 20 && v.size() <= 64; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
@@ -66,7 +75,7 @@ service cloud.firestore {
       function validExpense() {
         let d = request.resource.data;
         let ids = memberIds(gid);
-        return d.keys().hasOnly(['type', 'description', 'amount', 'paidBy', 'splits', 'date', 'createdBy', 'createdAt', 'billIds'])
+        return d.keys().hasOnly(['type', 'description', 'amount', 'paidBy', 'splits', 'date', 'createdBy', 'createdAt', 'billIds', 'updatedBy', 'updatedAt'])
           && d.type in ['expense', 'settlement']
           && str(d.description, 100)
           && d.amount is int && d.amount > 0 && d.amount <= 1000000000
@@ -78,15 +87,24 @@ service cloud.firestore {
         // The splits adding up to the amount is checked in the app: rules cannot sum a map.
       }
 
+      // Whoever added an expense can change it; others' entries only the group admin can change.
+      function canChange(e) { return me() == e.createdBy || isAdmin(gid); }
+
       match /expenses/{eid} {
-        allow read, delete: if isMember(gid);
+        allow read: if isMember(gid);
+        allow delete: if isMember(gid) && (canChange(resource.data) || soleMember(gid));
         allow create: if isMember(gid) && validExpense() && request.resource.data.createdBy == me();
-        allow update: if isMember(gid) && validExpense() && request.resource.data.createdBy == resource.data.createdBy;
+        allow update: if isMember(gid) && validExpense() && canChange(resource.data)
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.get('updatedBy', me()) == me();
       }
 
       // Bill photos (compressed data URLs), kept apart from expenses so lists stay light.
       match /bills/{bid} {
-        allow read, delete: if isMember(gid);
+        allow read: if isMember(gid);
+        // The uploader, the admin, or whoever may change the expense it belongs to.
+        allow delete: if isMember(gid) && (me() == resource.data.by || isAdmin(gid) || soleMember(gid)
+          || get(/databases/$(database)/documents/groups/$(gid)/expenses/$(resource.data.expenseId)).data.createdBy == me());
         allow create: if isMember(gid)
           && request.resource.data.keys().hasOnly(['expenseId', 'data', 'by', 'at'])
           && request.resource.data.by == me()
@@ -103,10 +121,20 @@ service cloud.firestore {
         allow create: if isMember(gid)
           && request.resource.data.by == me()
           && request.resource.data.action in ['add', 'edit', 'delete']
-          && str(request.resource.data.byName, 60);
+          && str(request.resource.data.byName, 60)
+          && (!('kinds' in request.resource.data) || request.resource.data.kinds is list);
         allow update: if false;
         allow delete: if isMember(gid) && memberIds(gid).size() == 1;
       }
+    }
+
+    // Private per-user list settings (which groups are hidden). Only the owner can see or change them.
+    match /users/{uid} {
+      allow read, delete: if signedIn() && me() == uid;
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['hidden'])
+        && request.resource.data.hidden is list
+        && request.resource.data.hidden.size() <= 200;
     }
 
     // Invite links: #/i/{token}. Anyone signed in who has the token can look up

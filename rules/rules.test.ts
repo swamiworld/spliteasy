@@ -140,6 +140,17 @@ describe('existing groups from before Phase 1', () => {
   });
 });
 
+describe('user settings', () => {
+  it('only I can read and change my hidden-groups list', async () => {
+    await assertSucceeds(setDoc(doc(db('alice'), 'users', 'alice'), { hidden: [G] }));
+    await assertSucceeds(getDoc(doc(db('alice'), 'users', 'alice')));
+    await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));
+    await assertFails(setDoc(doc(db('bob'), 'users', 'alice'), { hidden: [] }));
+    await assertFails(setDoc(doc(db('alice'), 'users', 'alice'), { hidden: [G], other: 1 }));
+    await assertSucceeds(deleteDoc(doc(db('alice'), 'users', 'alice')));
+  });
+});
+
 describe('invites', () => {
   it('can be read by token but not listed', async () => {
     await assertSucceeds(getDoc(doc(db('eve'), 'invites', TOKEN)));
@@ -179,15 +190,37 @@ describe('expenses', () => {
     await assertFails(setDoc(ref('alice'), expense({ billIds: ['a', 'b', 'c', 'd'] })));
   });
 
-  it('edits keep the original creator', async () => {
-    await assertSucceeds(setDoc(ref('bob', 'e1'), expense({ amount: 40000, splits: { alice: 20000, bob: 20000 } })));
-    await assertFails(setDoc(ref('bob', 'e1'), expense({ createdBy: 'bob' })));
+  it('only the creator or the admin can change an expense', async () => {
+    // e1 was added by alice, who created the group (admin).
+    await assertFails(setDoc(ref('bob', 'e1'), expense({ amount: 40000, updatedBy: 'bob', updatedAt: 2 })));
+    await assertFails(deleteDoc(ref('bob', 'e1')));
+    // bob's own entry: bob can edit it, and so can alice as admin.
+    await assertSucceeds(setDoc(ref('bob', 'e3'), expense({ createdBy: 'bob' })));
+    await assertSucceeds(setDoc(ref('bob', 'e3'), expense({ createdBy: 'bob', amount: 50000, updatedBy: 'bob', updatedAt: 2 })));
+    await assertSucceeds(setDoc(ref('alice', 'e3'), expense({ createdBy: 'bob', amount: 60000, updatedBy: 'alice', updatedAt: 3 })));
+    await assertSucceeds(deleteDoc(ref('alice', 'e3')));
+  });
+
+  it('edits keep the creator and record the real editor', async () => {
+    await assertFails(setDoc(ref('alice', 'e1'), expense({ createdBy: 'bob' })));
+    await assertFails(setDoc(ref('alice', 'e1'), expense({ updatedBy: 'bob', updatedAt: 2 })));
+  });
+
+  it('without a recorded creator, the first member is admin; if the creator left, the next one is', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const f = c.firestore();
+      await setDoc(doc(f, 'groups', 'old'), { name: 'Old', memberIds: ['bob', 'alice'], members: { bob: { name: 'B' }, alice: { name: 'A' } } });
+      await setDoc(doc(f, 'groups', 'old', 'expenses', 'x'), expense());
+      await setDoc(doc(f, 'groups', 'gone'), { name: 'Gone', createdBy: 'carol', memberIds: ['bob', 'alice'], members: { bob: { name: 'B' }, alice: { name: 'A' } } });
+      await setDoc(doc(f, 'groups', 'gone', 'expenses', 'x'), expense({ createdBy: 'alice' }));
+    });
+    await assertSucceeds(setDoc(doc(db('bob'), 'groups', 'old', 'expenses', 'x'), expense({ amount: 1000, updatedBy: 'bob', updatedAt: 2 })));
+    await assertSucceeds(setDoc(doc(db('bob'), 'groups', 'gone', 'expenses', 'x'), expense({ amount: 1000, updatedBy: 'bob', updatedAt: 2 })));
   });
 
   it('non-members cannot read or delete', async () => {
     await assertFails(getDoc(ref('eve', 'e1')));
     await assertFails(deleteDoc(ref('eve', 'e1')));
-    await assertSucceeds(deleteDoc(ref('bob', 'e1')));
   });
 });
 
@@ -198,6 +231,17 @@ describe('bills and log', () => {
     await assertFails(updateDoc(doc(db('alice'), 'groups', G, 'bills', 'b1'), { data: 'x' }));
     await assertFails(b('eve', 'data:image/jpeg;base64,AAAA'));
     await assertFails(setDoc(doc(db('alice'), 'groups', G, 'bills', 'b2'), { expenseId: 'e1', data: 'x'.repeat(600000), by: 'alice', at: 1 }));
+  });
+
+  it('bills: removed by the uploader, the expense creator or the admin only', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const f = c.firestore();
+      await setDoc(doc(f, 'groups', G, 'expenses', 'eb'), expense({ createdBy: 'bob' }));
+      await setDoc(doc(f, 'groups', G, 'bills', 'bb'), { expenseId: 'eb', data: 'x', by: 'bob', at: 1 });
+      await setDoc(doc(f, 'groups', G, 'bills', 'ba'), { expenseId: 'e1', data: 'x', by: 'alice', at: 1 });
+    });
+    await assertFails(deleteDoc(doc(db('bob'), 'groups', G, 'bills', 'ba')));
+    await assertSucceeds(deleteDoc(doc(db('alice'), 'groups', G, 'bills', 'bb')));
   });
 
   it('log is append-only while others are in the group', async () => {

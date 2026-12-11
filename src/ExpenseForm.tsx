@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { loadBill, saveExpense, Group } from './data';
 import { LIMITS } from './appConfig';
+import Modal from './Modal';
 import { compressImage, MAX_BILLS } from './image';
 import type { Expense, Transfer } from './balances';
 import { snap } from './changes';
@@ -120,8 +121,7 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, on
 
   const title = `${existing ? 'Edit' : 'Add'} ${kind === 'settlement' ? 'payment' : 'expense'}`;
   return (
-    <div className="modal"><div className="card">
-      <h3>{title}</h3>
+    <Modal title={title} onClose={onClose}>
       {kind === 'expense' && <input placeholder="Description" maxLength={LIMITS.description} value={desc} onChange={(e) => setDesc(e.target.value)} />}
       <input placeholder="Amount" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
       <label>Date
@@ -187,6 +187,6 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, on
       )}
       {err && <p className="err">{err}</p>}
       <div className="row"><button className="primary" disabled={busy || processing} onClick={save}>Save</button><button onClick={onClose}>Cancel</button></div>
-    </div></div>
+    </Modal>
   );
 }

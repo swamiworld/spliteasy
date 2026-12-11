@@ -9,6 +9,8 @@ export interface Expense {
   createdBy: string;
   createdAt?: number;
   billIds?: string[];
+  updatedBy?: string;
+  updatedAt?: number;
 }
 
 export interface Transfer { from: string; to: string; amount: number }

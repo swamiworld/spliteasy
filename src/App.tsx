@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
 import { auth } from './firebase';
-import { createGroup, joinGroup, readInvite, watchGroups, Group, Invite } from './data';
+import { createGroup, joinGroup, myBalanceQuick, readInvite, setHidden, watchGroups, watchHidden, Group, Invite } from './data';
+import { byRecent } from './recent';
+import Modal from './Modal';
+import { fmt } from './money';
 import GroupPage from './GroupPage';
 import Account from './Account';
 import Support from './Support';
@@ -86,7 +89,7 @@ export default function App() {
   else if (grp) page = <GroupPage id={grp[1]} user={user} />;
   else if (hash === '#/account') page = <Account user={user} />;
   else if (hash === '#/support') page = <Support />;
-  else page = <Groups user={user} />;
+  else page = <Groups key={user.uid} user={user} />;
 
   return (
     <div className="app">
@@ -108,7 +111,21 @@ function Groups({ user }: { user: User }) {
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [balances, setBalances] = useState<Record<string, number>>({});
+  const [hidden, setHiddenIds] = useState<string[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
+  const [creating, setCreating] = useState(false);
   useEffect(() => watchGroups(user.uid, setGroups), [user.uid]);
+  useEffect(() => watchHidden(user.uid, setHiddenIds), [user.uid]);
+  // Refresh my balance per group whenever the list changes (or the page is opened again).
+  const ids = groups?.map((g) => g.id).join(',');
+  useEffect(() => {
+    if (!groups) return;
+    let live = true;
+    Promise.all(groups.map(async (g) => [g.id, await myBalanceQuick(g, user.uid).catch(() => NaN)] as const))
+      .then((pairs) => live && setBalances(Object.fromEntries(pairs)));
+    return () => { live = false; };
+  }, [ids, user.uid]);
 
   async function create() {
     if (!name.trim() || busy) return;
@@ -116,24 +133,99 @@ function Groups({ user }: { user: User }) {
     try {
       const id = await createGroup(name.trim(), user);
       setName('');
+      setCreating(false);
       location.hash = `#/g/${id}`;
     } catch (e: any) { alert(`Could not create the group: ${e.message}`); }
     setBusy(false);
   }
+  const sorted = groups ? byRecent(groups) : [];
+  const hiddenCount = sorted.filter((g) => hidden.includes(g.id)).length;
+  const shown = showHidden ? sorted : sorted.filter((g) => !hidden.includes(g.id));
+  const unhide = (gid: string) => setHidden(user.uid, gid, false).catch((e) => alert(e.message));
+
   return (
     <main>
-      <h2>Your groups</h2>
-      {groups === null ? <p className="muted">Loading…</p> : groups.length === 0 && <p className="muted">No groups yet. Create one below, or open an invite link a friend sent you.</p>}
-      <ul className="list">
-        {groups?.map((g) => (
-          <li key={g.id}><a href={`#/g/${g.id}`}>{g.name}<span className="muted"> · {g.memberIds.length} members</span></a></li>
-        ))}
-      </ul>
-      <div className="row">
-        <input placeholder="New group name" maxLength={LIMITS.groupName} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} />
-        <button className="primary" disabled={busy} onClick={create}>Create</button>
+      <div className="between">
+        <h2>Your groups</h2>
+        <button className="primary" onClick={() => setCreating(true)}>＋ Create group</button>
       </div>
+      {groups && groups.length > 0 && <OverallTotal groups={groups} balances={balances} hiddenCount={hiddenCount} />}
+      {groups === null ? <p className="muted">Loading…</p> : groups.length === 0 && <p className="muted">No groups yet. Create one, or open an invite link a friend sent you.</p>}
+      {hiddenCount > 0 && (
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
+          <span className="track" aria-hidden="true" />
+          Show hidden groups ({hiddenCount})
+        </label>
+      )}
+      {groups && groups.length > 0 && shown.length === 0 && <p className="muted">All your groups are hidden. Turn on “Show hidden groups” to see them.</p>}
+      {shown.length > 0 && (
+        <ul className="list">
+          {shown.map((g) => {
+            const isHidden = hidden.includes(g.id);
+            return (
+              <li key={g.id} className={isHidden ? 'between is-hidden' : undefined}>
+                <a href={`#/g/${g.id}`} className="between grow">
+                  <span>
+                    {g.name}<span className="muted"> · {g.memberIds.length} {g.memberIds.length === 1 ? 'member' : 'members'}</span>
+                    {isHidden && <span className="badge">hidden</span>}
+                  </span>
+                  <BalanceTag v={balances[g.id]} />
+                </a>
+                {isHidden && <button className="link" onClick={() => unhide(g.id)}>Unhide</button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {creating && (
+        <Modal title="Create a group" onClose={() => { setCreating(false); setName(''); }}>
+          <label>Group name
+            <input autoFocus placeholder="e.g. Goa Trip, Flat 4B" maxLength={LIMITS.groupName} value={name}
+              onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} />
+          </label>
+          <p className="muted small-text">You'll be the group's admin. After creating it, use “Invite people” to add friends.</p>
+          <div className="row">
+            <button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? 'Creating…' : 'Create'}</button>
+            <button onClick={() => { setCreating(false); setName(''); }}>Cancel</button>
+          </div>
+        </Modal>
+      )}
     </main>
+  );
+}
+
+/** My position across all groups: net total, plus the owe / get-back split when both exist. */
+function OverallTotal({ groups, balances, hiddenCount }: { groups: Group[]; balances: Record<string, number>; hiddenCount: number }) {
+  const vals = groups.map((g) => balances[g.id]);
+  if (vals.some((v) => v === undefined)) return <div className="overall muted">Working out your balances…</div>;
+  const ok = vals.filter((v) => !Number.isNaN(v));
+  const owe = ok.filter((v) => v < 0).reduce((a, v) => a - v, 0);
+  const back = ok.filter((v) => v > 0).reduce((a, v) => a + v, 0);
+  const net = back - owe;
+  return (
+    <div className={`overall ${net > 0 ? 'pos-bg' : net < 0 ? 'neg-bg' : ''}`}>
+      <div className="muted small-text">Overall, across all groups</div>
+      <div className={`overall-net ${net > 0 ? 'pos' : net < 0 ? 'neg' : 'muted'}`}>
+        {net === 0 ? 'You are settled up' : `${net > 0 ? 'You get back' : 'You owe'} ${fmt(Math.abs(net))}`}
+      </div>
+      {owe > 0 && back > 0 && (
+        <div className="small-text muted">You owe {fmt(owe)} · You get back {fmt(back)}</div>
+      )}
+      {ok.length < vals.length && <div className="small-text muted">Some groups could not be loaded.</div>}
+      {hiddenCount > 0 && <div className="small-text muted">Includes {hiddenCount} hidden {hiddenCount === 1 ? 'group' : 'groups'}.</div>}
+    </div>
+  );
+}
+
+function BalanceTag({ v }: { v: number | undefined }) {
+  if (v === undefined) return <span className="muted small-text">…</span>;
+  if (Number.isNaN(v)) return null;
+  if (v === 0) return <span className="muted small-text">settled up</span>;
+  return (
+    <span className={`gbal ${v > 0 ? 'pos' : 'neg'}`}>
+      <small>{v > 0 ? 'you get back' : 'you owe'}</small>{fmt(Math.abs(v))}
+    </span>
   );
 }
 

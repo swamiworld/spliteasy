@@ -94,7 +94,7 @@ export async function buildPdf(o: PdfOptions) {
   autoTable(doc, {
     ...table(C.teal, C.tealTint),
     startY: section(`Balances (Total: ${money(totalSpent(o.allExpenses))})`, C.teal, 'Whole group. Settle-up payments count toward balance, not toward amount spent or share.'),
-    head: [['User', 'Amount spent', 'His share', 'Balance']],
+    head: [['User', 'Amount spent', 'User share', 'Balance']],
     body: people.map((u) => [
       nm(u), money(stats[u].spent), money(stats[u].share),
       net[u] > 0 ? `gets back ${money(net[u])}` : net[u] < 0 ? `owes ${money(-net[u])}` : 'settled up',
