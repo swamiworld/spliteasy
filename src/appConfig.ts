@@ -22,7 +22,7 @@ export const APP = {
   donate: { upiId: 'swami.ramalingam@ptsbi', payeeName: 'Swami Ramalingam' },
 
   /** Fraud Defense (reCAPTCHA Enterprise) site key for Firebase App Check. Empty = App Check off. */
-  appCheckSiteKey: '',
+  appCheckSiteKey: '6LdgF0YuAAAAABk-e1vafZ53K1vrs7qzvIJrLcqX',
 
   /** Firebase notifications (web push): the public "Web Push certificate" key pair from Cloud Messaging settings. */
   vapidKey: 'BHMJAzHmMzzIjqC863D1MJH4KSYIBBRgD2EknjuU0hX_x2bg-HM7Akv_HLjkJG3RRJOse1BwV75ORZwHxqfh5LQ',
