@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
 import { adminOf, canChange, deleteExpense, restoreDeleted, revertEdit, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setGroupCurrency, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
@@ -12,6 +12,7 @@ import { CURRENCIES, fmt, Currency } from './money';
 import { fmtDateTime, fmtWhen, toISODate } from './dates';
 import Icon, { IconName } from './Icon';
 import ExpenseForm from './ExpenseForm';
+import { categorize, PAYMENT } from './category';
 
 type Tab = 'summary' | 'expenses';
 type FormState = null | { kind: 'expense' | 'settlement'; existing?: Expense; preset?: Transfer };
@@ -302,6 +303,12 @@ function BillViewer({ gid, expense, onClose }: { gid: string; expense: Expense; 
   );
 }
 
+/** Round coloured icon showing what an expense was for (or ⇄ for a payment). */
+export function KindBadge({ description, payment }: { description: string; payment?: boolean }) {
+  const c = payment ? PAYMENT : categorize(description);
+  return <span className="kind" style={{ '--k': c.color } as CSSProperties}><Icon name={c.icon} size={18} /></span>;
+}
+
 function ExpenseList({ items, name, cur, onEdit, onDelete, onBills, canEdit, adminName }: ListProps) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -311,8 +318,9 @@ function ExpenseList({ items, name, cur, onEdit, onDelete, onBills, canEdit, adm
         return (
           <li key={e.id}>
             <div className="xrow">
+              <KindBadge description={e.description} payment={pay} />
               <div className="grow">
-                <div className="xtitle">{pay && <Icon name="swap" size={15} />}{e.description || 'Expense'}</div>
+                <div className="xtitle">{e.description || 'Expense'}</div>
                 <div className="xsub">
                   {fmtWhen(e)} · {pay ? `${name(e.paidBy)} → ${name(Object.keys(e.splits)[0])}` : `${name(e.paidBy)} paid`}
                 </div>
