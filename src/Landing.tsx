@@ -81,6 +81,38 @@ function SettleMock() {
   );
 }
 
+function AddMock() {
+  const field = (label: string, value: string, extra = '') => (
+    <div className={`mock-field ${extra}`}><small>{label}</small><span>{value}</span></div>
+  );
+  return (
+    <Phone title="Add expense">
+      <div className="mock-form">
+        <div className="mock-desc">
+          <KindBadge description="Beach shack dinner" />
+          {field('Description', 'Beach shack dinner')}
+        </div>
+        {field('Amount', '₹3,200.00', 'big')}
+        <div className="mock-two">{field('Date', 'Sat, 12 Dec')}{field('Time', '21:40')}</div>
+        {field('Paid by', 'Priya ▾')}
+        <div className="mock-seg"><span className="on">Split equally</span><span>Exact amounts</span></div>
+        <div className="mock-people">
+          {['You', 'Priya', 'Meera', 'Arjun'].map((n) => (
+            <span key={n}><Icon name="check" size={12} />{n}</span>
+          ))}
+        </div>
+        <p className="mock-each">₹800.00 each</p>
+        <div className="mock-bills">
+          <span className="mock-thumb"><Icon name="receipt" size={22} /></span>
+          <span className="mock-link"><Icon name="camera" size={14} />Take photo</span>
+          <span className="mock-link"><Icon name="photo" size={14} />Choose photo</span>
+        </div>
+        <span className="mock-btn mock-save">Save</span>
+      </div>
+    </Phone>
+  );
+}
+
 function LogMock() {
   const rows: [IconName, string, string][] = [
     ['plus', 'add', 'Priya added “Beach shack dinner” · ₹3,200.00'],
@@ -138,6 +170,19 @@ export default function LandingMore({ onSignIn }: { onSignIn: () => void }) {
       </section>
 
       <section className="lsec split">
+        <AddMock />
+        <div>
+          <h2>Add an expense in seconds</h2>
+          <p>Type what it was and how much, pick who paid, and SplitEzy splits it. It even picks a matching icon.</p>
+          <ul className="ticks">
+            <li><Icon name="check" size={18} />Split equally between everyone or just a few</li>
+            <li><Icon name="check" size={18} />Or enter exact amounts for each person</li>
+            <li><Icon name="check" size={18} />Snap the bill with your camera, right there</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="lsec split flip">
         <SettleMock />
         <div>
           <h2>Settle up without the maths</h2>
@@ -150,7 +195,7 @@ export default function LandingMore({ onSignIn }: { onSignIn: () => void }) {
         </div>
       </section>
 
-      <section className="lsec split flip">
+      <section className="lsec split">
         <LogMock />
         <div>
           <h2>Every change, on the record</h2>

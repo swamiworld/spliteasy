@@ -242,9 +242,31 @@ textarea { width:100%; box-sizing:border-box; font:inherit; padding:10px 12px; b
   .mock-chip small { font-size:11px; opacity:.85; }
   .mock-chip.pos { color:var(--pos); background:color-mix(in srgb, var(--pos) 12%, transparent); }
   .mock-chip.neg { color:var(--neg); background:color-mix(in srgb, var(--neg) 10%, transparent); }
-  .mock-note { margin:0 2px 10px; color:var(--muted); font-size:13px; }
+  .phone .mock-note { margin:0 2px 10px; color:var(--muted); font-size:13px; }
   .mock-btn { background:var(--brand); color:#fff; font-size:12px; font-weight:600; padding:6px 10px; border-radius:8px; white-space:nowrap; }
   .mock-qr { display:flex; align-items:center; gap:12px; margin-top:10px; padding:10px 12px; border:1px dashed var(--line); border-radius:12px; color:var(--muted); font-size:13px; }
   .mock-qr .ico { color:var(--fg); }
   .mock-undo { display:inline-flex; gap:6px; align-items:center; margin:10px 4px 0; color:var(--accent); font-weight:600; font-size:13px; }
+}
+@media (min-width:900px) {
+  /* Add expense mock-up */
+  .mock-form { display:grid; gap:7px; }
+  .mock-field { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:5px 10px; display:grid; line-height:1.3; min-width:0; }
+  .mock-field small { font-size:10px; color:var(--muted); }
+  .mock-field span { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mock-field.big span { font-size:17px; font-weight:700; }
+  .mock-desc { display:flex; gap:8px; align-items:center; }
+  .mock-desc .mock-field { flex:1; }
+  .mock-two { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  .mock-seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12px; text-align:center; }
+  .mock-seg span { padding:6px; border-radius:8px; border:1px solid var(--line); background:var(--card); }
+  .mock-seg span.on { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .mock-people { display:flex; flex-wrap:wrap; gap:5px; }
+  .mock-people span { display:inline-flex; align-items:center; gap:4px; font-size:12px; padding:3px 9px 3px 6px; border-radius:999px;
+    color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .phone .mock-each { margin:0 2px; font-size:12px; color:var(--muted); }
+  .mock-bills { display:flex; align-items:center; gap:10px; }
+  .mock-thumb { width:40px; height:40px; border-radius:8px; border:1px solid var(--line); background:var(--card); display:flex; align-items:center; justify-content:center; color:var(--muted); }
+  .mock-link { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--accent); }
+  .mock-save { justify-self:start; padding:8px 18px; font-size:13px; }
 }

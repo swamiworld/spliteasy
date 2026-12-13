@@ -59,7 +59,7 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
       <div className="hero">
         <div className="hero-text">
           <h1>{APP.name}</h1>
-          <p className="tagline desk-only">Shared expenses, minus the awkward maths.</p>
+          <p className="tagline desk-only">Split the bill, not the friendship.</p>
           <p className="lead">Split trip, flat and dinner expenses with friends. See who owes whom, and settle up in the fewest payments.</p>
           {inviting && <p className="notice">You've been invited to a group. Sign in to join it.</p>}
           <button className="primary big" onClick={signIn}>Sign in with Google</button>
