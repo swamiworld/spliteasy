@@ -1,4 +1,4 @@
-// The extra sign-in page sections shown on wide screens: app mock-ups, how it works, and what it does.
+// The sign-in page sections below the hero: app mock-ups, how it works, and what it does.
 // The mock-ups are drawn with the app's own styles (not screenshots), so they stay sharp, follow the theme
 // and never show anyone's real data.
 import type { CSSProperties } from 'react';
@@ -154,7 +154,7 @@ const FEATURES: [IconName, string, string, string][] = [
 
 export default function LandingMore({ onSignIn }: { onSignIn: () => void }) {
   return (
-    <div className="desk-only">
+    <div>
       <section className="lsec">
         <h2>How it works</h2>
         <ol className="steps">

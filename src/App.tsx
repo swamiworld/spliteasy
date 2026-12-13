@@ -59,21 +59,14 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
       <div className="hero">
         <div className="hero-text">
           <h1>{APP.name}</h1>
-          <p className="tagline desk-only">Split the bill, not the friendship.</p>
+          <p className="tagline">Share the fun, split the cost.</p>
           <p className="lead">Split trip, flat and dinner expenses with friends. See who owes whom, and settle up in the fewest payments.</p>
           {inviting && <p className="notice">You've been invited to a group. Sign in to join it.</p>}
           <button className="primary big" onClick={signIn}>Sign in with Google</button>
-          <p className="muted small-text desk-only">Free · No ads · Works on phone and desktop</p>
+          <p className="muted small-text trust">Free · No ads · Works on phone and desktop</p>
         </div>
-        <div className="desk-only"><GroupMock /></div>
+        <GroupMock />
       </div>
-      <ul className="features mobile-only">
-        <li><b>Split equally or by exact amounts</b><span>Paise-accurate, in ₹ or another currency.</span></li>
-        <li><b>Simple settle-up</b><span>The fewest payments to clear every balance.</span></li>
-        <li><b>Bill photos and history</b><span>Attach bills; every edit and delete is logged.</span></li>
-        <li><b>PDF reports</b><span>Share a colourful summary with the group.</span></li>
-      </ul>
-      <p className="muted small-text mobile-only">Free to use. No ads. Works on phone and desktop: add it to your home screen.</p>
       <LandingMore onSignIn={signIn} />
       <Footer />
     </div>
