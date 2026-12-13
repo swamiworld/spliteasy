@@ -23,6 +23,8 @@ input, select, button { font:inherit; padding:10px 12px; border-radius:10px; bor
 input, select { width:100%; margin:4px 0; } input.small { width:110px; } .row input { flex:1; }
 label { display:block; margin:6px 0; } .check { display:flex; align-items:center; gap:8px; } .check input { width:auto; }
 button { cursor:pointer; } button.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
+.back { display:inline-flex; align-items:center; gap:4px; margin:2px 0 6px -6px; padding:6px 12px 6px 6px; border-radius:999px; text-decoration:none; font-weight:600; font-size:15px; color:var(--accent); }
+.back:hover, .back:focus-visible { background:color-mix(in srgb, var(--accent) 12%, transparent); }
 button.link { border:0; background:none; color:var(--accent); padding:4px; }
 .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
 .tabs { display:flex; border-bottom:1px solid var(--line); margin:8px 0; }

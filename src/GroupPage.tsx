@@ -146,7 +146,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
   return (
     <main>
-      <a href="#/">← Groups</a>
+      <a href="#/" className="back"><Icon name="back" size={18} />All groups</a>
       <div className="group-head">
         <h2>
           {group.name}{' '}
