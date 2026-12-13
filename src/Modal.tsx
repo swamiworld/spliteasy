@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 
 let open = 0;
 
@@ -16,16 +16,23 @@ function useLockScroll() {
   }, []);
 }
 
-/** Bottom-sheet popup with a title and a ✕ in the top-right corner. Esc also closes it. */
+const stack: object[] = []; // open popups, newest last
+
+/** Bottom-sheet popup with a title and a ✕ in the top-right corner. Esc closes it (only the topmost, when popups are stacked). */
 export default function Modal({ title, onClose, closeOnBackdrop = false, children }: {
   title: ReactNode; onClose: () => void; closeOnBackdrop?: boolean; children: ReactNode;
 }) {
   useLockScroll();
+  const [me] = useState(() => ({}));
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    stack.push(me);
+    return () => { stack.splice(stack.indexOf(me), 1); };
+  }, [me]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && stack[stack.length - 1] === me && onClose();
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
-  }, [onClose]);
+  }, [onClose, me]);
   return (
     <div className="modal" onClick={closeOnBackdrop ? onClose : undefined}>
       <div className="card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>

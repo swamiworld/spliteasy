@@ -4,6 +4,8 @@ import { loadBill, saveExpense, Group } from './data';
 import { LIMITS } from './appConfig';
 import Modal from './Modal';
 import { compressImage, MAX_BILLS } from './image';
+import Camera, { hasCamera } from './Camera';
+import Icon from './Icon';
 import type { Expense, Transfer } from './balances';
 import { snap } from './changes';
 import { equalSplit, fmt, parseMoney, symbolOf } from './money';
@@ -56,6 +58,10 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
   const [added, setAdded] = useState<string[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
+  const [camera, setCamera] = useState<boolean | null>(null); // device has a camera (null: still checking)
+  const [shooting, setShooting] = useState(false);
+
+  useEffect(() => { if (kind === 'expense') hasCamera().then(setCamera); }, [kind]);
 
   useEffect(() => {
     for (const b of existing?.billIds ?? [])
@@ -64,7 +70,7 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
 
   const billCount = saved.length + added.length;
 
-  async function pickFiles(files: FileList | null) {
+  async function pickFiles(files: FileList | Blob[] | null) {
     if (!files?.length) return;
     setErr('');
     setProcessing(true);
@@ -171,13 +177,16 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
         <div className="bills">
           <div className="between">
             <span>Bills ({billCount}/{MAX_BILLS})</span>
-            {billCount < MAX_BILLS && (
-              <label className="filebtn">
-                {processing ? 'Processing…' : '＋ Add photo'}
-                <input type="file" accept="image/*" multiple hidden disabled={processing}
-                  onChange={(e) => { pickFiles(e.target.files); e.target.value = ''; }} />
-              </label>
-            )}
+            {billCount < MAX_BILLS && (processing ? <span className="muted">Processing…</span> : (
+              <span className="billbtns">
+                {camera && <button className="link" onClick={() => setShooting(true)}><Icon name="camera" size={16} />Take photo</button>}
+                <label className="filebtn">
+                  <Icon name="photo" size={16} />{camera ? 'Choose photo' : 'Add photo'}
+                  <input type="file" accept="image/*" multiple hidden
+                    onChange={(e) => { pickFiles(e.target.files); e.target.value = ''; }} />
+                </label>
+              </span>
+            ))}
           </div>
           <div className="thumbs">
             {saved.map((b) => (
@@ -196,6 +205,7 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
         </div>
       )}
       {err && <p className="err">{err}</p>}
+      {shooting && <Camera onClose={() => setShooting(false)} onShot={(b) => { setShooting(false); pickFiles([b]); }} />}
       <div className="row"><button className="primary" disabled={busy || processing} onClick={save}>Save</button><button onClick={onClose}>Cancel</button></div>
     </Modal>
   );
