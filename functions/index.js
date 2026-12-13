@@ -25,13 +25,15 @@ function message(l, uid, groupName, memberName, isPayment) {
       `${groupName}${share ? ` · your share ${rupees(share)}` : s.paidBy === uid ? ' · paid by you' : ''}`];
   }
   if (l.action === 'delete') return [`${who} deleted “${l.description}” (${rupees(l.amount)})`, groupName];
+  if (l.action === 'restore') return [`${who} restored “${l.description}” ${rupees(l.amount)}`,
+    `${groupName}${share ? ` · your share ${rupees(share)}` : ''}`];
   const b = l.before || {}, a = l.after || {};
   const bits = [];
   if (b.amount !== a.amount) bits.push(`amount ${rupees(b.amount)} → ${rupees(a.amount)}`);
   const was = (b.splits || {})[uid], now = (a.splits || {})[uid];
   if (was !== now) bits.push(now === undefined ? 'you were removed from the split' : `your share ${was === undefined ? '' : rupees(was) + ' → '}${rupees(now)}`);
   if (b.paidBy !== a.paidBy) bits.push(`paid by ${a.paidBy === uid ? 'you' : memberName(a.paidBy)}`);
-  return [`${who} edited “${l.description}”`, `${groupName}${bits.length ? ' · ' + bits.join(', ') : ''}`];
+  return [`${who} ${l.revertOf ? 'undid an edit to' : 'edited'} “${l.description}”`, `${groupName}${bits.length ? ' · ' + bits.join(', ') : ''}`];
 }
 
 exports.notifyOnChange = onDocumentCreated('groups/{gid}/log/{lid}', async (event) => {

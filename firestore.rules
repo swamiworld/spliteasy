@@ -102,7 +102,9 @@ service cloud.firestore {
       match /expenses/{eid} {
         allow read: if isMember(gid) || isAppAdmin();
         allow delete: if isMember(gid) && (canChange(resource.data) || soleMember(gid));
-        allow create: if isMember(gid) && validExpense() && request.resource.data.createdBy == me();
+        // New entries are mine. The admin may also re-create someone else's deleted entry (Restore in the change log).
+        allow create: if isMember(gid) && validExpense()
+          && (request.resource.data.createdBy == me() || isAdmin(gid));
         allow update: if isMember(gid) && validExpense() && canChange(resource.data)
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.get('updatedBy', me()) == me();
@@ -129,7 +131,7 @@ service cloud.firestore {
         allow read: if isMember(gid);
         allow create: if isMember(gid)
           && request.resource.data.by == me()
-          && request.resource.data.action in ['add', 'edit', 'delete']
+          && request.resource.data.action in ['add', 'edit', 'delete', 'restore']
           && str(request.resource.data.byName, 60)
           && (!('kinds' in request.resource.data) || request.resource.data.kinds is list);
         allow update: if false;

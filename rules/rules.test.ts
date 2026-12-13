@@ -189,7 +189,7 @@ describe('expenses', () => {
     await assertFails(setDoc(ref('alice'), expense({ paidBy: 'eve' })));
     await assertFails(setDoc(ref('alice'), expense({ splits: { alice: 15000, eve: 15000 } })));
     await assertFails(setDoc(ref('alice'), expense({ description: 'x'.repeat(101) })));
-    await assertFails(setDoc(ref('alice'), expense({ createdBy: 'bob' })));
+    await assertFails(setDoc(ref('bob'), expense({ createdBy: 'alice' }))); // only the admin may create in another's name
     await assertFails(setDoc(ref('alice'), expense({ extra: 1 })));
     await assertFails(setDoc(ref('alice'), expense({ billIds: ['a', 'b', 'c', 'd'] })));
   });
@@ -321,5 +321,19 @@ describe('feedback', () => {
     await assertSucceeds(updateDoc(doc(db(ADMIN), 'feedback', 'f1'), { status: 'done' }));
     await assertFails(updateDoc(doc(db(ADMIN), 'feedback', 'f1'), { message: 'x' }));
     await assertSucceeds(deleteDoc(doc(db(ADMIN), 'feedback', 'f1')));
+  });
+});
+
+describe('restore from the change log', () => {
+  it('the admin can bring back someone else\'s deleted expense; others cannot create in another\'s name', async () => {
+    const bobs = expense({ createdBy: 'bob', paidBy: 'bob' });
+    await assertSucceeds(setDoc(doc(db('alice'), 'groups', G, 'expenses', 'gone'), { ...bobs, updatedBy: 'alice', updatedAt: 2 }));
+    await assertFails(setDoc(doc(db('bob'), 'groups', G, 'expenses', 'gone2'), expense({ createdBy: 'alice' })));
+    await assertSucceeds(setDoc(doc(db('bob'), 'groups', G, 'expenses', 'mine'), bobs));
+  });
+
+  it('restore entries can be logged', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'groups', G, 'log', 'r1'), { action: 'restore', by: 'bob', byName: 'Bob', at: 3, expenseId: 'e1' }));
+    await assertFails(setDoc(doc(db('bob'), 'groups', G, 'log', 'r2'), { action: 'purge', by: 'bob', byName: 'Bob', at: 3 }));
   });
 });

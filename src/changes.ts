@@ -2,16 +2,27 @@ import type { Expense } from './balances';
 import { fmt } from './money';
 import { toISODate, fmtDate } from './dates';
 
-export type Snap = Pick<Expense, 'description' | 'amount' | 'paidBy' | 'date' | 'splits'> & { billIds?: string[] };
+export type Snap = Pick<Expense, 'description' | 'amount' | 'paidBy' | 'date' | 'splits'> & {
+  billIds?: string[];
+  // Kept so a deleted expense can be restored exactly. Entries before Dec 2026 lack these.
+  type?: Expense['type']; createdBy?: string; createdAt?: number;
+};
 
 export const snap = (e: Snap): Snap => ({
   description: e.description, amount: e.amount, paidBy: e.paidBy, date: e.date, splits: { ...e.splits },
   billIds: [...(e.billIds ?? [])],
+  ...(e.type ? { type: e.type } : {}), ...(e.createdBy ? { createdBy: e.createdBy } : {}),
+  ...(e.createdAt ? { createdAt: e.createdAt } : {}),
 });
+
+/** Same amount, payer, description, date and split (bills and bookkeeping fields ignored). */
+export const sameSnap = (a: Snap, b: Snap) =>
+  a.amount === b.amount && a.paidBy === b.paidBy && a.description === b.description
+  && toISODate(a.date) === toISODate(b.date) && splitKey(a.splits) === splitKey(b.splits);
 
 export interface LogEntry {
   id: string;
-  action: 'add' | 'edit' | 'delete';
+  action: 'add' | 'edit' | 'delete' | 'restore';
   expenseId: string;
   by: string;
   byName: string;
@@ -22,6 +33,10 @@ export interface LogEntry {
   after?: Snap;
   /** What an edit changed, for filtering: 'amount' and/or 'split'. Older entries lack it. */
   kinds?: LogKind[];
+  /** Set on an edit that put an expense back to how it was before an earlier edit (that entry's id). */
+  revertOf?: string;
+  /** Set on a restore: the delete entry it undid. */
+  restoreOf?: string;
 }
 
 export type LogKind = 'amount' | 'split';
@@ -67,6 +82,7 @@ export function describe(l: LogEntry, name: (uid: string) => string): string {
   const who = l.byName || 'Someone';
   if (l.action === 'add') return `${who} added “${l.description}” ${fmt(l.amount)}`;
   if (l.action === 'delete') return `${who} deleted “${l.description}” (${fmt(l.amount)})`;
+  if (l.action === 'restore') return `${who} restored “${l.description}” ${fmt(l.amount)}`;
   const changes = l.before && l.after ? diff(l.before, l.after, name) : [];
-  return `${who} edited “${l.description}”${changes.length ? ': ' + changes.join('; ') : ''}`;
+  return `${who} ${l.revertOf ? 'undid an edit to' : 'edited'} “${l.description}”${changes.length ? ': ' + changes.join('; ') : ''}`;
 }

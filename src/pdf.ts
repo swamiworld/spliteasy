@@ -151,8 +151,8 @@ export async function buildPdf(o: PdfOptions) {
   // ---- Change history (optional) ----
   if (o.history) {
     const hist = o.history;
-    const label = { add: 'Added', edit: 'Edited', delete: 'Deleted' } as const;
-    const color = { add: C.green, edit: C.amber, delete: C.rose } as const;
+    const label = { add: 'Added', edit: 'Edited', delete: 'Deleted', restore: 'Restored' } as const;
+    const color = { add: C.green, edit: C.amber, delete: C.rose, restore: C.green } as const;
     const detail = (l: LogEntry) => {
       if (l.action === 'add') return `"${l.description}" ${money(l.amount)}`;
       if (l.action === 'delete') return `"${l.description}" (${money(l.amount)})`;

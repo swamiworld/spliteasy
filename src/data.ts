@@ -263,7 +263,7 @@ export async function loadBill(gid: string, billId: string): Promise<string | nu
 /** Add (id = null) or edit an expense and write an audit entry, atomically. */
 export async function saveExpense(
   gid: string, id: string | null, data: Omit<ExpenseData, 'billIds'>, actor: { uid: string; name: string },
-  before: Snap | null, bills: BillChanges = { keep: [], remove: [], add: [] },
+  before: Snap | null, bills: BillChanges = { keep: [], remove: [], add: [] }, logExtra: Partial<LogEntry> = {},
 ) {
   const expRef = id ? doc(db, 'groups', gid, 'expenses', id) : doc(collection(db, 'groups', gid, 'expenses'));
   const logRef = doc(collection(db, 'groups', gid, 'log'));
@@ -285,6 +285,7 @@ export async function saveExpense(
     action: before ? 'edit' : 'add', expenseId: expRef.id, by: actor.uid, byName: actor.name, at: now,
     description: full.description, amount: full.amount, after: snap(full),
     ...(before ? { before, kinds: kindsOf(before, snap(full)) } : {}),
+    ...logExtra,
   };
   batch.set(expRef, full);
   batch.set(logRef, entry);
@@ -336,4 +337,34 @@ export async function usageSince(since: number): Promise<Usage> {
     getAggregateFromServer(exp, { n: count(), v: sum('amount') }),
   ]);
   return { users: users.data().count, groups: groups.data().count, expenses: e.data().n, amount: e.data().v };
+}
+
+// ---- Undo from the change log ----
+
+/** Brings back a deleted expense exactly as it was (bill photos excepted: they were deleted with it). */
+export async function restoreDeleted(gid: string, l: LogEntry, actor: { uid: string; name: string }) {
+  const b = l.before!;
+  const now = Date.now();
+  const data: ExpenseData = {
+    type: b.type ?? 'expense', description: b.description, amount: b.amount, paidBy: b.paidBy, splits: { ...b.splits },
+    date: b.date, createdBy: b.createdBy ?? actor.uid, createdAt: b.createdAt ?? now,
+    billIds: [], updatedBy: actor.uid, updatedAt: now,
+  };
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'groups', gid, 'expenses', l.expenseId), data);
+  batch.set(doc(collection(db, 'groups', gid, 'log')), {
+    action: 'restore', expenseId: l.expenseId, by: actor.uid, byName: actor.name, at: now,
+    description: data.description, amount: data.amount, after: snap(data), restoreOf: l.id,
+  } satisfies Omit<LogEntry, 'id'>);
+  batch.update(doc(db, 'groups', gid), { lastActivity: now });
+  await batch.commit();
+}
+
+/** Puts an expense back to how it was before an edit. Its current bill photos are kept. */
+export function revertEdit(gid: string, l: LogEntry, current: Expense, actor: { uid: string; name: string }) {
+  const b = l.before!;
+  const { id, billIds, ...rest } = current;
+  return saveExpense(gid, id, {
+    ...rest, description: b.description, amount: b.amount, paidBy: b.paidBy, date: b.date, splits: { ...b.splits },
+  }, actor, snap(current), { keep: billIds ?? [], remove: [], add: [] }, { revertOf: l.id });
 }

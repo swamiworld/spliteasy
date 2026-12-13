@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
-import { adminOf, canChange, deleteExpense, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
+import { adminOf, canChange, deleteExpense, restoreDeleted, revertEdit, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
 import Modal from './Modal';
 import { InviteQrModal, SettleCard, UpiModal } from './Settle';
 import type { Transfer } from './balances';
 import { markVisited } from './recent';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
-import { describe, LogEntry, LogKind } from './changes';
+import { describe, sameSnap, snap, LogEntry, LogKind } from './changes';
 import { fmt } from './money';
 import { fmtDate, fmtDateTime, toISODate } from './dates';
 import ExpenseForm from './ExpenseForm';
@@ -108,6 +108,37 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
   const onEdit = (e: Expense) => setForm({ kind: e.type, existing: e });
   const admin = adminOf(group);
   const canEdit = (e: Expense) => canChange(group, e, user.uid);
+  // Restore a deleted expense, or undo an edit, from the change log: the group admin, or whoever made the change.
+  const people_ok = (s: { paidBy: string; splits: Record<string, number> }) =>
+    [s.paidBy, ...Object.keys(s.splits)].every((u) => group!.memberIds.includes(u));
+  const actor = { uid: user.uid, name: myName };
+  function undoFor(l: LogEntry) {
+    if (!(admin === user.uid || l.by === user.uid) || !l.before) return null;
+    const current = expenses.find((e) => e.id === l.expenseId);
+    if (l.action === 'delete') {
+      if (current) return null; // already restored
+      if (!people_ok(l.before)) return <span className="muted">can't restore: someone in it has left</span>;
+      return (
+        <button className="link" onClick={() => {
+          const lostBills = l.before!.billIds?.length ? ' Its bill photos were deleted with it and cannot be brought back.' : '';
+          if (confirm(`Restore “${l.before!.description}” (${fmt(l.before!.amount)}) as it was before it was deleted?${lostBills}`))
+            restoreDeleted(id, l, actor).catch((e) => alert(e.message));
+        }}>↩ Restore</button>
+      );
+    }
+    if (l.action === 'edit' && l.after && current && canChange(group!, current, user.uid)) {
+      // Only while this edit is still the latest change, so later edits are never silently lost.
+      if (!sameSnap(snap(current), l.after)) return null;
+      if (!people_ok(l.before)) return <span className="muted">can't undo: someone in it has left</span>;
+      return (
+        <button className="link" onClick={() => {
+          if (confirm(`Undo this edit to “${current.description}”? It goes back to ${fmt(l.before!.amount)}, paid by ${name(l.before!.paidBy)}, with the earlier split.`))
+            revertEdit(id, l, current, actor).catch((e) => alert(e.message));
+        }}>↩ Undo this edit</button>
+      );
+    }
+    return null;
+  }
   const listProps = { name, onEdit, onDelete: remove, onBills: setViewing, canEdit, adminName: admin ? name(admin) : 'the admin' };
 
   return (
@@ -203,7 +234,10 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
             {(showAllLog ? log : log.slice(0, 5)).map((l) => (
               <li key={l.id}>
                 {describe(l, name)}
-                <div className="muted small-text">{fmtDateTime(l.at)}</div>
+                <div className="between small-text">
+                  <span className="muted">{fmtDateTime(l.at)}</span>
+                  {undoFor(l)}
+                </div>
               </li>
             ))}
           </ul>
