@@ -42,11 +42,11 @@ const signIn = () => (import.meta.env.VITE_EMULATORS ? signInWithRedirect : sign
 export function Footer({ onFeedback }: { onFeedback?: () => void }) {
   return (
     <footer className="footer">
-      {onFeedback && <button className="link" onClick={onFeedback}>💬 Feedback</button>}
+      {onFeedback && <button onClick={onFeedback}><Icon name="message" size={14} />Feedback</button>}
+      {APP.donate.upiId && <a href="#/support" className="love"><Icon name="heart" size={14} />Support {APP.name}</a>}
+      {APP.supportEmail && <a href={`mailto:${APP.supportEmail}`}>Contact</a>}
       <a href="./privacy.html">Privacy</a>
       <a href="./terms.html">Terms</a>
-      {APP.donate.upiId && <a href="#/support">Support {APP.name} ❤️</a>}
-      {APP.supportEmail && <a href={`mailto:${APP.supportEmail}`}>Contact</a>}
     </footer>
   );
 }
