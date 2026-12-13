@@ -337,3 +337,19 @@ describe('restore from the change log', () => {
     await assertFails(setDoc(doc(db('bob'), 'groups', G, 'log', 'r2'), { action: 'purge', by: 'bob', byName: 'Bob', at: 3 }));
   });
 });
+
+describe('currency', () => {
+  it('a new group may have a currency; only the admin changes it later', async () => {
+    const mine = { name: 'Paris', memberIds: ['bob'], members: { bob: { name: 'Bob' } }, createdBy: 'bob', inviteToken: 'tok_bbbbbbbbbbbbbbbbbbbb' };
+    await assertSucceeds(setDoc(doc(db('bob'), 'groups', 'g2'), { ...mine, currency: 'EUR' }));
+    await assertFails(setDoc(doc(db('bob'), 'groups', 'g3'), { ...mine, currency: 'euro' }));
+    await assertSucceeds(updateDoc(doc(db('alice'), 'groups', G), { currency: 'USD' }));
+    await assertFails(updateDoc(doc(db('bob'), 'groups', G), { currency: 'GBP' }));
+    await assertFails(updateDoc(doc(db('alice'), 'groups', G), { currency: 'usd' }));
+  });
+
+  it('my default currency is saved in my user doc', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'users', 'bob'), { currency: 'AED' }, { merge: true }));
+    await assertFails(setDoc(doc(db('bob'), 'users', 'bob'), { currency: 5 }, { merge: true }));
+  });
+});

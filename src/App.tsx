@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
 import { auth } from './firebase';
-import { createGroup, joinGroup, myBalanceQuick, readInvite, setHidden, touchLastSeen, watchGroups, watchHidden, Group, Invite } from './data';
+import { createGroup, getMyCurrency, groupTotals, joinGroup, myBalanceQuick, readInvite, setHidden, touchLastSeen, watchGroups, watchHidden, Group, Invite } from './data';
 import FeedbackModal from './Feedback';
 import Admin from './Admin';
 import { enablePush, pushState, refreshPush } from './push';
 import { byRecent } from './recent';
 import Modal from './Modal';
-import { fmt } from './money';
-import GroupPage from './GroupPage';
+import { fmt, Currency, DEFAULT_CURRENCY } from './money';
+import Icon from './Icon';
+import GroupPage, { CurrencySelect } from './GroupPage';
 import Account from './Account';
 import Support from './Support';
 import { Theme, useTheme } from './theme';
@@ -59,7 +60,7 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
       {inviting && <p className="notice">You've been invited to a group. Sign in to join it.</p>}
       <button className="primary big" onClick={signIn}>Sign in with Google</button>
       <ul className="features">
-        <li><b>Split equally or by exact amounts</b><span>Paise-accurate, in ₹.</span></li>
+        <li><b>Split equally or by exact amounts</b><span>Paise-accurate, in ₹ or another currency.</span></li>
         <li><b>Simple settle-up</b><span>The fewest payments to clear every balance.</span></li>
         <li><b>Bill photos and history</b><span>Attach bills; every edit and delete is logged.</span></li>
         <li><b>PDF reports</b><span>Share a colourful summary with the group.</span></li>
@@ -125,7 +126,10 @@ function Groups({ user }: { user: User }) {
   const [hidden, setHiddenIds] = useState<string[]>([]);
   const [showHidden, setShowHidden] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [currency, setCurrency] = useState<Currency>(DEFAULT_CURRENCY);
+  const [totals, setTotals] = useState<Record<string, { count: number; total: number }>>({});
   useEffect(() => watchGroups(user.uid, setGroups), [user.uid]);
+  useEffect(() => { if (creating) getMyCurrency(user.uid).then(setCurrency); }, [creating, user.uid]);
   useEffect(() => watchHidden(user.uid, setHiddenIds), [user.uid]);
   // Refresh my balance per group whenever the list changes (or the page is opened again).
   const ids = groups?.map((g) => g.id).join(',');
@@ -134,6 +138,9 @@ function Groups({ user }: { user: User }) {
     let live = true;
     Promise.all(groups.map(async (g) => [g.id, await myBalanceQuick(g, user.uid).catch(() => NaN)] as const))
       .then((pairs) => live && setBalances(Object.fromEntries(pairs)));
+    // Number of expenses and their total per group, for the list.
+    Promise.all(groups.map(async (g) => [g.id, await groupTotals(g.id).catch(() => null)] as const))
+      .then((pairs) => live && setTotals(Object.fromEntries(pairs.filter((p) => p[1]) as [string, { count: number; total: number }][])));
     return () => { live = false; };
   }, [ids, user.uid]);
 
@@ -141,7 +148,7 @@ function Groups({ user }: { user: User }) {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      const id = await createGroup(name.trim(), user);
+      const id = await createGroup(name.trim(), user, currency);
       setName('');
       setCreating(false);
       location.hash = `#/g/${id}`;
@@ -177,11 +184,18 @@ function Groups({ user }: { user: User }) {
             return (
               <li key={g.id} className={isHidden ? 'between is-hidden' : undefined}>
                 <a href={`#/g/${g.id}`} className="between grow">
-                  <span>
-                    {g.name}<span className="muted"> · {g.memberIds.length} {g.memberIds.length === 1 ? 'member' : 'members'}</span>
+                  <span className="grow">
+                    <span className="gname">{g.name}</span>
                     {isHidden && <span className="badge">hidden</span>}
+                    <span className="gmeta">
+                      <span title="Members" aria-label={`${g.memberIds.length} members`}><Icon name="users" size={14} />{g.memberIds.length}</span>
+                      {totals[g.id] && <>
+                        <span title="Expenses" aria-label={`${totals[g.id].count} expenses`}><Icon name="receipt" size={14} />{totals[g.id].count}</span>
+                        <span title="Total spent">{fmt(totals[g.id].total, g.currency)}</span>
+                      </>}
+                    </span>
                   </span>
-                  <BalanceTag v={balances[g.id]} />
+                  <BalanceTag v={balances[g.id]} cur={g.currency} />
                 </a>
                 {isHidden && <button className="link" onClick={() => unhide(g.id)}>Unhide</button>}
               </li>
@@ -195,6 +209,9 @@ function Groups({ user }: { user: User }) {
             <input autoFocus placeholder="e.g. Goa Trip, Flat 4B" maxLength={LIMITS.groupName} value={name}
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} />
           </label>
+          <label>Currency
+            <CurrencySelect value={currency} onChange={setCurrency} />
+          </label>
           <p className="muted small-text">You'll be the group's admin. After creating it, use “Invite people” to add friends.</p>
           <div className="row">
             <button className="primary" disabled={busy || !name.trim()} onClick={create}>{busy ? 'Creating…' : 'Create'}</button>
@@ -206,36 +223,49 @@ function Groups({ user }: { user: User }) {
   );
 }
 
-/** My position across all groups: net total, plus the owe / get-back split when both exist. */
+/** My position across all groups: net total, plus the owe / get-back split when both exist. One line per currency. */
 function OverallTotal({ groups, balances, hiddenCount }: { groups: Group[]; balances: Record<string, number>; hiddenCount: number }) {
   const vals = groups.map((g) => balances[g.id]);
   if (vals.some((v) => v === undefined)) return <div className="overall muted">Working out your balances…</div>;
-  const ok = vals.filter((v) => !Number.isNaN(v));
-  const owe = ok.filter((v) => v < 0).reduce((a, v) => a - v, 0);
-  const back = ok.filter((v) => v > 0).reduce((a, v) => a + v, 0);
-  const net = back - owe;
+  const byCur = new Map<Currency, { owe: number; back: number }>();
+  for (const g of groups) {
+    const v = balances[g.id];
+    if (Number.isNaN(v)) continue;
+    const t = byCur.get(g.currency) ?? { owe: 0, back: 0 };
+    if (v < 0) t.owe -= v; else t.back += v;
+    byCur.set(g.currency, t);
+  }
+  const rows = [...byCur].filter(([, t]) => t.owe || t.back);
+  const one = rows.length === 1 ? rows[0][1].back - rows[0][1].owe : 0;
+  const failed = vals.some((v) => Number.isNaN(v));
   return (
-    <div className={`overall ${net > 0 ? 'pos-bg' : net < 0 ? 'neg-bg' : ''}`}>
+    <div className={`overall ${one > 0 ? 'pos-bg' : one < 0 ? 'neg-bg' : ''}`}>
       <div className="muted small-text">Overall, across all groups</div>
-      <div className={`overall-net ${net > 0 ? 'pos' : net < 0 ? 'neg' : 'muted'}`}>
-        {net === 0 ? 'You are settled up' : `${net > 0 ? 'You get back' : 'You owe'} ${fmt(Math.abs(net))}`}
-      </div>
-      {owe > 0 && back > 0 && (
-        <div className="small-text muted">You owe {fmt(owe)} · You get back {fmt(back)}</div>
-      )}
-      {ok.length < vals.length && <div className="small-text muted">Some groups could not be loaded.</div>}
+      {rows.length === 0 && <div className="overall-net muted">You are settled up</div>}
+      {rows.map(([cur, { owe, back }]) => {
+        const net = back - owe;
+        return (
+          <div key={cur}>
+            <div className={`overall-net ${net > 0 ? 'pos' : net < 0 ? 'neg' : 'muted'}`}>
+              {net === 0 ? `Settled up in ${cur}` : `${net > 0 ? 'You get back' : 'You owe'} ${fmt(Math.abs(net), cur)}`}
+            </div>
+            {owe > 0 && back > 0 && <div className="small-text muted">You owe {fmt(owe, cur)} · You get back {fmt(back, cur)}</div>}
+          </div>
+        );
+      })}
+      {failed && <div className="small-text muted">Some groups could not be loaded.</div>}
       {hiddenCount > 0 && <div className="small-text muted">Includes {hiddenCount} hidden {hiddenCount === 1 ? 'group' : 'groups'}.</div>}
     </div>
   );
 }
 
-function BalanceTag({ v }: { v: number | undefined }) {
+function BalanceTag({ v, cur }: { v: number | undefined; cur: Currency }) {
   if (v === undefined) return <span className="muted small-text">…</span>;
   if (Number.isNaN(v)) return null;
   if (v === 0) return <span className="muted small-text">settled up</span>;
   return (
     <span className={`gbal ${v > 0 ? 'pos' : 'neg'}`}>
-      <small>{v > 0 ? 'you get back' : 'you owe'}</small>{fmt(Math.abs(v))}
+      <small>{v > 0 ? 'you get back' : 'you owe'}</small>{fmt(Math.abs(v), cur)}
     </span>
   );
 }

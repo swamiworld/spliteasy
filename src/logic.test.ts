@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { equalSplit, parseMoney } from './money';
+import { readFileSync } from 'node:fs';
+import { CURRENCIES, equalSplit, fmt, parseMoney } from './money';
+import { fromDateTime, fmtWhen, hasTime, toTimeStr } from './dates';
 import { netBalances, simplify, memberStats, totalSpent, Expense } from './balances';
 
 describe('money', () => {
@@ -51,5 +53,29 @@ describe('member stats', () => {
       C: { spent: 0, share: 100 },
     });
     expect(totalSpent(ex)).toBe(400);
+  });
+});
+
+describe('currencies and times', () => {
+  it('formats in the group currency', () => {
+    expect(fmt(12345678)).toBe('₹1,23,456.78');
+    expect(fmt(12345678, 'USD')).toBe('$123,456.78');
+    expect(fmt(-500, 'EUR')).toBe('-€5.00');
+    expect(fmt(100, 'XYZ')).toBe('₹1.00');
+  });
+  it('notification symbols match the app', () => {
+    const src = readFileSync('functions/index.js', 'utf8');
+    const m = src.match(/const SYMBOLS = (\{[^}]*\})/);
+    const fromFn = Function(`return ${m![1]}`)();
+    expect(fromFn).toEqual(Object.fromEntries(Object.entries(CURRENCIES).map(([k, v]) => [k, v.sym])));
+  });
+  it('keeps times, and hides the made-up noon of older entries', () => {
+    const d = fromDateTime('2026-12-20', '09:05');
+    expect(toTimeStr(d)).toBe('09:05');
+    expect(hasTime({ date: d, createdAt: d })).toBe(true);
+    const old = fromDateTime('2026-11-01', '');
+    expect(hasTime({ date: old, createdAt: old })).toBe(false);
+    expect(fmtWhen({ date: old, createdAt: old })).not.toMatch(/pm|am/);
+    expect(hasTime({ date: fromDateTime('2026-12-20', '12:00'), createdAt: d })).toBe(true);
   });
 });

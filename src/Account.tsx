@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { deleteUser, GoogleAuthProvider, reauthenticateWithPopup, User } from 'firebase/auth';
-import { eraseMyData, getMyUpi, unsettledGroups, Group } from './data';
+import { eraseMyData, getMyCurrency, getMyUpi, setMyCurrency, unsettledGroups, Group } from './data';
+import { CurrencySelect } from './GroupPage';
 import { UpiModal } from './Settle';
 import { disablePush, enablePush, pushState, PushState } from './push';
-import { fmt } from './money';
+import { fmt, Currency } from './money';
 import { APP } from './appConfig';
 
 export default function Account({ user }: { user: User }) {
@@ -13,7 +14,9 @@ export default function Account({ user }: { user: User }) {
   const [editUpi, setEditUpi] = useState(false);
   const [push, setPush] = useState<PushState>(pushState());
   const [pushBusy, setPushBusy] = useState(false);
-  useEffect(() => { getMyUpi(user.uid).then(setUpi); }, [user.uid]);
+  const [currency, setCurrency] = useState<Currency | null>(null);
+  useEffect(() => { getMyUpi(user.uid).then(setUpi); getMyCurrency(user.uid).then(setCurrency); }, [user.uid]);
+  const changeCurrency = (c: Currency) => { setCurrency(c); setMyCurrency(user.uid, c).catch((e) => alert(e.message)); };
 
   async function togglePush() {
     setPushBusy(true);
@@ -59,6 +62,10 @@ export default function Account({ user }: { user: User }) {
           <span className="muted">UPI ID</span>
           <span>{upi === null ? '…' : upi || <span className="muted">not added</span>} <button className="link" onClick={() => setEditUpi(true)}>{upi ? 'Change' : 'Add'}</button></span>
         </li>
+        <li className="between">
+          <span className="muted">Currency for new groups</span>
+          {currency ? <span className="cur-pick"><CurrencySelect value={currency} onChange={changeCurrency} /></span> : <span>…</span>}
+        </li>
         {APP.vapidKey && <li className="between">
           <span className="muted">Notifications</span>
           <span>
@@ -76,6 +83,7 @@ export default function Account({ user }: { user: User }) {
       </p>
 
       <p className="muted small-text">
+        New groups you create start in your chosen currency; the group admin can change a group's currency from its ⋯ menu.
         Your UPI ID is shown to members of your groups so they can pay you. Notifications are sent when someone adds, edits or
         deletes an expense that includes you.
       </p>
@@ -94,7 +102,7 @@ export default function Account({ user }: { user: User }) {
           Settle up first in:
           <ul>
             {blocked.map(({ group, balance }) => (
-              <li key={group.id}><a href={`#/g/${group.id}`}>{group.name}</a>: you {balance > 0 ? 'get back' : 'owe'} {fmt(Math.abs(balance))}</li>
+              <li key={group.id}><a href={`#/g/${group.id}`}>{group.name}</a>: you {balance > 0 ? 'get back' : 'owe'} {fmt(Math.abs(balance), group.currency)}</li>
             ))}
           </ul>
         </div>

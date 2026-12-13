@@ -2,8 +2,8 @@ import type { Group } from './data';
 import { APP } from './appConfig';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { diff, LogEntry } from './changes';
-import { fmt } from './money';
-import { fmtDate, fmtDateTime, toISODate } from './dates';
+import { curOf, fmt, symbolOf } from './money';
+import { fmtDate, fmtDateTime, fmtWhen, toISODate } from './dates';
 
 export type BillsPerPage = 1 | 2 | 4;
 
@@ -34,9 +34,8 @@ const C = {
   ink: [15, 23, 42] as RGB, grey: [100, 116, 139] as RGB, line: [226, 232, 240] as RGB,
 };
 
-// The built-in PDF fonts lack the rupee sign and arrows, so use plain-text stand-ins.
+// The built-in PDF fonts lack the rupee sign (and many others) and arrows, so use plain-text stand-ins.
 const t = (s: string) => s.replace(/₹/g, 'Rs. ').replace(/→/g, '->');
-const money = (minor: number) => t(fmt(minor));
 
 /** Oldest first, so the report reads like a ledger. */
 const chronological = (list: Expense[]) =>
@@ -49,6 +48,10 @@ export async function buildPdf(o: PdfOptions) {
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 40;
+  // Other currencies print as their code ("EUR 12.00").
+  const cur = curOf(o.group.currency);
+  const plain = (s: string) => t(cur === 'INR' ? s : s.split(symbolOf(cur)).join(`${cur} `));
+  const money = (minor: number) => plain(fmt(minor, cur));
   const nm = (u: string) => {
     const m = o.group.members[u];
     return m ? (m.left ? `${m.name} (left)` : m.name) : 'Unknown';
@@ -129,7 +132,7 @@ export async function buildPdf(o: PdfOptions) {
     startY: section('Expenses', C.sky, o.filters.length ? `Filters: ${o.filters.join('; ')}` : 'All entries'),
     head: [['Date', 'Description', 'Paid by', 'Amount', 'Split']],
     body: rows.map((e) => [
-      fmtDate(e.date),
+      fmtWhen(e),
       `${e.description}${e.type === 'settlement' ? ' (payment)' : ''}${e.billIds?.length ? ` [${e.billIds.length} bill${e.billIds.length > 1 ? 's' : ''}]` : ''}`,
       nm(e.paidBy),
       money(e.amount),
@@ -154,10 +157,10 @@ export async function buildPdf(o: PdfOptions) {
     const label = { add: 'Added', edit: 'Edited', delete: 'Deleted', restore: 'Restored' } as const;
     const color = { add: C.green, edit: C.amber, delete: C.rose, restore: C.green } as const;
     const detail = (l: LogEntry) => {
-      if (l.action === 'add') return `"${l.description}" ${money(l.amount)}`;
+      if (l.action === 'add' || l.action === 'restore') return `"${l.description}" ${money(l.amount)}`;
       if (l.action === 'delete') return `"${l.description}" (${money(l.amount)})`;
-      const ch = l.before && l.after ? diff(l.before, l.after, nm) : [];
-      return t(`"${l.description}"${ch.length ? ': ' + ch.join('; ') : ''}`);
+      const ch = l.before && l.after ? diff(l.before, l.after, nm, cur) : [];
+      return plain(`"${l.description}"${ch.length ? ': ' + ch.join('; ') : ''}`);
     };
     const start = section('Change history', C.violet, `Whole group, most recent first (${hist.length} entr${hist.length === 1 ? 'y' : 'ies'})`);
     if (hist.length === 0) {
@@ -208,7 +211,7 @@ export async function buildPdf(o: PdfOptions) {
         doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...C.ink);
         doc.text(doc.splitTextToSize(b.e.description, cw - 12)[0], x + 6, yy + 13);
         doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...C.grey);
-        doc.text(`${fmtDate(b.e.date)} | ${nm(b.e.paidBy)} paid ${money(b.e.amount)} | bill ${b.i + 1}/${b.total}`, x + 6, yy + 25, { maxWidth: cw - 12 });
+        doc.text(`${fmtWhen(b.e)} | ${nm(b.e.paidBy)} paid ${money(b.e.amount)} | bill ${b.i + 1}/${b.total}`, x + 6, yy + 25, { maxWidth: cw - 12 });
         doc.setTextColor(...C.ink);
         const props = doc.getImageProperties(b.img);
         const boxW = cw - 12, boxH = ch - 32 - 12;

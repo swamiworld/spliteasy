@@ -22,6 +22,7 @@ service cloud.firestore {
     function isAppAdmin() { return signedIn() && me() in ['QbcwDOa6LrPHasxTV9jYFKuBeY63']; }
     function upiId(v) { return v is string && v.size() <= 100 && v.matches('^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$'); }
     function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function currency(v) { return v is string && v.matches('^[A-Z]{3}$'); }
     function token(v) { return v is string && v.size() >= 20 && v.size() <= 64; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // Only my own entry in the members map may change, and it must stay well formed.
@@ -40,13 +41,14 @@ service cloud.firestore {
       allow get, list: if signedIn() && (me() in resource.data.memberIds || isAppAdmin());
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['name', 'memberIds', 'members', 'createdAt', 'createdBy', 'inviteToken'])
+        && request.resource.data.keys().hasOnly(['name', 'memberIds', 'members', 'createdAt', 'createdBy', 'inviteToken', 'currency'])
         && str(request.resource.data.name, 60)
         && request.resource.data.memberIds == [me()]
         && request.resource.data.members.keys().hasOnly([me()])
         && validMember(request.resource.data.members[me()])
         && request.resource.data.createdBy == me()
-        && token(request.resource.data.inviteToken);
+        && token(request.resource.data.inviteToken)
+        && (!('currency' in request.resource.data) || currency(request.resource.data.currency));
 
       allow update: if signedIn() && (
         // A member edits the group name, the invite token, or their own display name.
@@ -56,6 +58,10 @@ service cloud.firestore {
           && (!('name' in changed()) || str(request.resource.data.name, 60))
           && (!('inviteToken' in request.resource.data) || token(request.resource.data.inviteToken))
           && onlyMyMemberEntry())
+        // The admin changes the group's currency (amounts are not converted).
+        || (isAdmin(gid)
+          && changed().hasOnly(['currency'])
+          && currency(request.resource.data.currency))
         // A member notes when the group was last used (for the operator's active-groups count).
         || (me() in resource.data.memberIds
           && changed().hasOnly(['lastActivity'])
@@ -139,16 +145,17 @@ service cloud.firestore {
       }
     }
 
-    // Private per-user settings: hidden groups, my UPI ID (copied into my groups so members can pay me),
+    // Private per-user settings: hidden groups, my default currency for new groups, my UPI ID (copied into my groups so members can pay me),
     // and when I last used the app (for the operator's active-users count).
     match /users/{uid} {
       allow read: if signedIn() && (me() == uid || isAppAdmin());
       allow delete: if signedIn() && me() == uid;
       allow create, update: if signedIn() && me() == uid
-        && request.resource.data.keys().hasOnly(['hidden', 'upi', 'lastSeen'])
+        && request.resource.data.keys().hasOnly(['hidden', 'upi', 'lastSeen', 'currency'])
         && (!('hidden' in request.resource.data) || (request.resource.data.hidden is list && request.resource.data.hidden.size() <= 200))
         && (!('upi' in request.resource.data) || request.resource.data.upi == '' || upiId(request.resource.data.upi))
-        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int);
+        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int)
+        && (!('currency' in request.resource.data) || currency(request.resource.data.currency));
 
       // Devices that get notifications (Firebase Cloud Messaging tokens). Read by the server function.
       match /tokens/{tid} {

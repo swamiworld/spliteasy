@@ -147,3 +147,30 @@ textarea { width:100%; box-sizing:border-box; font:inherit; padding:10px 12px; b
 .uid code { font-size:11px; user-select:all; }
 .admin td:first-child { min-width:110px; }
 @media (max-width:600px) { .admin table.bal td:first-child small { display:none; } .admin .bal th, .admin .bal td { padding-left:6px; padding-right:6px; } }
+/* Lists: title on line 1, details on line 2, amounts right-aligned in one column */
+.ico { flex:none; vertical-align:-3px; }
+.xrow { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.xtitle { font-weight:600; overflow-wrap:anywhere; display:flex; align-items:center; gap:6px; }
+.xtitle .ico { color:var(--pos); }
+.xsub, .gmeta { font-size:13px; color:var(--muted); margin-top:2px; }
+.xside { text-align:right; flex:none; }
+.xamt { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.xacts { display:flex; justify-content:flex-end; gap:2px; margin:2px -6px 0 0; }
+.ibtn { border:0; background:none; color:var(--muted); padding:4px 6px; border-radius:8px; display:inline-flex; align-items:center; gap:2px; line-height:1; }
+.ibtn small { font-size:11px; }
+.ibtn:hover, .ibtn.on { color:var(--accent); background:var(--bg); }
+.lrow { display:flex; gap:10px; align-items:flex-start; }
+.ldot { width:26px; height:26px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; margin-top:1px; }
+.ldot.add { color:var(--pos); background:color-mix(in srgb, var(--pos) 14%, transparent); }
+.ldot.edit { color:#b45309; background:color-mix(in srgb, #f59e0b 18%, transparent); }
+.ldot.del { color:var(--neg); background:color-mix(in srgb, var(--neg) 14%, transparent); }
+:root[data-theme="dark"] .ldot.edit { color:#fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .ldot.edit { color:#fbbf24; } }
+.lrow button.link { display:inline-flex; align-items:center; gap:4px; }
+.gname { font-weight:600; }
+.gmeta { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
+.gmeta span { display:inline-flex; align-items:center; gap:4px; font-variant-numeric:tabular-nums; }
+.gbal { font-variant-numeric:tabular-nums; }
+.datetime { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.btnlike.wa.icon { padding:8px; display:inline-flex; border-radius:50%; }
+.cur-pick select { width:auto; max-width:220px; margin:0; padding:6px 8px; }

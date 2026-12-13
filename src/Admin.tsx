@@ -39,7 +39,7 @@ export default function Admin() {
     ['Users', 'Total accounts; for a period, those who opened the app', (u) => u.users.toLocaleString('en-IN')],
     ['Groups', 'Total groups; for a period, those with expenses added, edited or deleted', (u) => u.groups.toLocaleString('en-IN')],
     ['Expense records', 'Expenses added (not settle-up payments)', (u) => u.expenses.toLocaleString('en-IN')],
-    ['Expense amount', 'Total of those expenses', (u) => fmt(u.amount)],
+    ['Expense amount', 'Total of those expenses, all currencies added together (mostly rupees)', (u) => fmt(u.amount)],
   ];
   const open = fb?.filter((f) => f.status !== 'done') ?? [];
   const list = showDone ? fb ?? [] : open;

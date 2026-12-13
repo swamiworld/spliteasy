@@ -9,11 +9,14 @@ import { netBalances, Expense } from './balances';
 import { kindsOf, snap, LogEntry, LogKind, Snap } from './changes';
 import { LIMITS } from './appConfig';
 import { isUpiId } from './upi';
+import { curOf, isCurrency, Currency } from './money';
 
 export interface Member { name: string; photo?: string; left?: boolean; upi?: string }
 export interface Group {
   id: string; name: string; memberIds: string[]; members: Record<string, Member>;
   inviteToken?: string; createdBy?: string; createdAt?: number; lastActivity?: number;
+  /** Everything in a group is in this one currency. Groups made before currencies existed are in rupees. */
+  currency: Currency;
 }
 
 /** Mirrors isAdmin() in firestore.rules: the creator while still a member, else the first member. */
@@ -27,7 +30,7 @@ export type ExpenseData = Omit<Expense, 'id'>;
 
 const toGroup = (id: string, d: any): Group => ({
   id, name: d.name, memberIds: d.memberIds ?? [], members: d.members ?? {},
-  inviteToken: d.inviteToken, createdBy: d.createdBy, lastActivity: d.lastActivity,
+  inviteToken: d.inviteToken, createdBy: d.createdBy, lastActivity: d.lastActivity, currency: curOf(d.currency),
   createdAt: typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : undefined,
 });
 // Only the Google display name and photo are shared with the group, never the email.
@@ -47,6 +50,18 @@ export async function setMyUpi(uid: string, upi: string) {
   await setDoc(doc(db, 'users', uid), { upi }, { merge: true });
   for (const g of await myGroups(uid))
     await updateDoc(doc(db, 'groups', g.id), { [`members.${uid}.upi`]: upi || deleteField() });
+}
+
+/** The currency my new groups start in (rupees until I choose another). */
+export async function getMyCurrency(uid: string): Promise<Currency> {
+  try { return curOf((await getDoc(doc(db, 'users', uid))).data()?.currency); } catch { return curOf(null); }
+}
+export const setMyCurrency = (uid: string, currency: Currency) => setDoc(doc(db, 'users', uid), { currency }, { merge: true });
+
+/** Changes a group's currency (the admin only). Amounts stay as they are: nothing is converted. */
+export function setGroupCurrency(gid: string, currency: Currency) {
+  if (!isCurrency(currency)) throw new Error('Unknown currency');
+  return updateDoc(doc(db, 'groups', gid), { currency });
 }
 
 /** Notes that I used the app today (at most every 12 hours per device), for the operator's active-users count. */
@@ -73,13 +88,13 @@ export function watchGroup(id: string, cb: (g: Group | null) => void) {
   return onSnapshot(doc(db, 'groups', id), (s) => cb(s.exists() ? toGroup(s.id, s.data()) : null), () => cb(null));
 }
 
-export async function createGroup(name: string, u: User) {
+export async function createGroup(name: string, u: User, currency?: Currency) {
   const ref = doc(collection(db, 'groups'));
   const tok = newToken();
   const batch = writeBatch(db);
   batch.set(ref, {
     name: name.slice(0, LIMITS.groupName), memberIds: [u.uid], members: { [u.uid]: memberOf(u, await getMyUpi(u.uid)) },
-    createdAt: serverTimestamp(), createdBy: u.uid, inviteToken: tok,
+    createdAt: serverTimestamp(), createdBy: u.uid, inviteToken: tok, currency: currency ?? await getMyCurrency(u.uid),
   });
   batch.set(doc(db, 'invites', tok), { groupId: ref.id, groupName: name.slice(0, LIMITS.groupName) });
   await batch.commit();
@@ -213,6 +228,13 @@ export async function myBalanceQuick(g: Group, uid: string): Promise<number> {
   } catch {
     return myBalance(g, uid);
   }
+}
+
+/** How many expenses a group has and what they add up to (settle-up payments left out): one cheap server count. */
+export async function groupTotals(gid: string): Promise<{ count: number; total: number }> {
+  const s = await getAggregateFromServer(query(collection(db, 'groups', gid, 'expenses'), where('type', '==', 'expense')),
+    { count: count(), total: sum('amount') });
+  return { count: s.data().count, total: s.data().total };
 }
 
 // ---- Private list settings: users/{uid} = { hidden: groupId[] } ----

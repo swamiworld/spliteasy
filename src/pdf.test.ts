@@ -5,7 +5,7 @@ import type { LogEntry } from './changes';
 import type { Group } from './data';
 
 const group: Group = {
-  id: 'g', name: 'Goa Trip', memberIds: ['a', 'b'],
+  id: 'g', name: 'Goa Trip', memberIds: ['a', 'b'], currency: 'INR',
   members: { a: { name: 'Asha' }, b: { name: 'Ravi' } },
 };
 const exp = (id: string, billIds: string[] = []): Expense => ({

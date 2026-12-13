@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP } from './appConfig';
 import type { User } from 'firebase/auth';
-import { adminOf, canChange, deleteExpense, restoreDeleted, revertEdit, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
+import { adminOf, canChange, deleteExpense, restoreDeleted, revertEdit, fetchLog, leaveGroup, loadBill, renameMe, resetInvite, setGroupCurrency, setHidden, watchExpenses, watchGroup, watchHidden, watchLog, Group } from './data';
 import Modal from './Modal';
 import { InviteQrModal, SettleCard, UpiModal } from './Settle';
 import type { Transfer } from './balances';
 import { markVisited } from './recent';
 import { Expense, memberStats, netBalances, simplify, totalSpent } from './balances';
 import { describe, sameSnap, snap, LogEntry, LogKind } from './changes';
-import { fmt } from './money';
-import { fmtDate, fmtDateTime, toISODate } from './dates';
+import { CURRENCIES, fmt, Currency } from './money';
+import { fmtDateTime, fmtWhen, toISODate } from './dates';
+import Icon, { IconName } from './Icon';
 import ExpenseForm from './ExpenseForm';
 
 type Tab = 'summary' | 'expenses';
@@ -24,7 +25,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
   const [showAllLog, setShowAllLog] = useState(false);
   const [logFilter, setLogFilter] = useState<LogKind | 'all'>('amount');
   const [showInfo, setShowInfo] = useState(false);
-  const [popup, setPopup] = useState<null | 'qr' | 'upi'>(null);
+  const [popup, setPopup] = useState<null | 'qr' | 'upi' | 'currency'>(null);
   const [viewing, setViewing] = useState<Expense | null>(null);
 
   const [hidden, setHiddenIds] = useState<string[]>([]);
@@ -58,6 +59,8 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
     return <main><p className="err">Group not found, or you are not a member.</p><a href="#/">Back</a></main>;
 
   const myName = group.members[user.uid]?.name ?? user.displayName ?? 'Someone';
+  const cur = group.currency;
+  const m = (minor: number) => fmt(minor, cur);
   const name = (u: string) => {
     if (u === user.uid) return 'You';
     const m = group.members[u];
@@ -87,7 +90,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
   async function leave() {
     const mine = net[user.uid] ?? 0;
     if (mine !== 0)
-      return alert(`You can leave once you are settled up. You currently ${mine > 0 ? 'get back' : 'owe'} ${fmt(Math.abs(mine))}.`);
+      return alert(`You can leave once you are settled up. You currently ${mine > 0 ? 'get back' : 'owe'} ${m(Math.abs(mine))}.`);
     const last = group!.memberIds.length === 1;
     const msg = last
       ? `You are the only member. Leaving deletes “${group!.name}” and all its expenses, bills and history for good. Continue?`
@@ -102,7 +105,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
     try { await renameMe(id, user.uid, n.slice(0, 40)); } catch (e: any) { alert(e.message); }
   }
   function remove(e: Expense) {
-    if (confirm(`Delete “${e.description}” (${fmt(e.amount)})? This is recorded in the change log.`))
+    if (confirm(`Delete “${e.description}” (${m(e.amount)})? This is recorded in the change log.`))
       deleteExpense(id, e, { uid: user.uid, name: myName }).catch((err) => alert(err.message));
   }
   const onEdit = (e: Expense) => setForm({ kind: e.type, existing: e });
@@ -121,9 +124,9 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
       return (
         <button className="link" onClick={() => {
           const lostBills = l.before!.billIds?.length ? ' Its bill photos were deleted with it and cannot be brought back.' : '';
-          if (confirm(`Restore “${l.before!.description}” (${fmt(l.before!.amount)}) as it was before it was deleted?${lostBills}`))
+          if (confirm(`Restore “${l.before!.description}” (${m(l.before!.amount)}) as it was before it was deleted?${lostBills}`))
             restoreDeleted(id, l, actor).catch((e) => alert(e.message));
-        }}>↩ Restore</button>
+        }}><Icon name="undo" size={14} /> Restore</button>
       );
     }
     if (l.action === 'edit' && l.after && current && canChange(group!, current, user.uid)) {
@@ -132,14 +135,14 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
       if (!people_ok(l.before)) return <span className="muted">can't undo: someone in it has left</span>;
       return (
         <button className="link" onClick={() => {
-          if (confirm(`Undo this edit to “${current.description}”? It goes back to ${fmt(l.before!.amount)}, paid by ${name(l.before!.paidBy)}, with the earlier split.`))
+          if (confirm(`Undo this edit to “${current.description}”? It goes back to ${m(l.before!.amount)}, paid by ${name(l.before!.paidBy)}, with the earlier split.`))
             revertEdit(id, l, current, actor).catch((e) => alert(e.message));
-        }}>↩ Undo this edit</button>
+        }}><Icon name="undo" size={14} /> Undo this edit</button>
       );
     }
     return null;
   }
-  const listProps = { name, onEdit, onDelete: remove, onBills: setViewing, canEdit, adminName: admin ? name(admin) : 'the admin' };
+  const listProps = { name, cur, onEdit, onDelete: remove, onBills: setViewing, canEdit, adminName: admin ? name(admin) : 'the admin' };
 
   return (
     <main>
@@ -156,6 +159,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
             { icon: '👥', label: 'Invite people', onClick: shareInvite },
             { icon: '🔳', label: 'Invite with QR code', onClick: () => setPopup('qr') },
             { icon: '🔗', label: 'Reset invite link', onClick: newLink },
+            ...(admin === user.uid ? [{ icon: '💱', label: `Group currency (${cur})`, onClick: () => setPopup('currency') }] : []),
             { icon: '💳', label: group.members[user.uid]?.upi ? `My UPI ID (${group.members[user.uid].upi})` : 'Add my UPI ID', onClick: () => setPopup('upi') },
             { icon: '✏️', label: `Edit my name (${myName})`, onClick: editName },
             { icon: isHidden ? '👁️' : '🙈', label: isHidden ? 'Show in my list' : 'Hide from my list', onClick: toggleHidden },
@@ -168,6 +172,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
           <div>Created {group.createdBy ? <>by <b>{name(group.createdBy)}</b> </> : ''}{group.createdAt ? <>on {fmtDateTime(group.createdAt)}</> : ''}{!group.createdBy && !group.createdAt ? 'before details were recorded' : ''}</div>
           <div>Admin: <b>{admin ? name(admin) : '—'}</b>. The admin can edit or delete anyone's entries; everyone else only their own.</div>
           <div>{group.memberIds.length} {group.memberIds.length === 1 ? 'member' : 'members'}: {group.memberIds.map(name).join(', ')}</div>
+          <div>Currency: <b>{CURRENCIES[cur].name} ({cur})</b>{admin !== user.uid ? '. The admin can change it.' : ''}</div>
         </div>
       )}
       {group.memberIds.length === 1 && (
@@ -187,7 +192,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
       {tab === 'summary' ? (
         <>
-          <h3>Balances <span className="muted">(total {fmt(total)})</span></h3>
+          <h3>Balances <span className="muted">(total {m(total)})</span></h3>
           <div className="list tablewrap">
             <table className="bal">
               <thead>
@@ -197,10 +202,10 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
                 {people.map((m) => (
                   <tr key={m}>
                     <td>{name(m)}</td>
-                    <td>{fmt(stats[m]?.spent ?? 0)}</td>
-                    <td>{fmt(stats[m]?.share ?? 0)}</td>
+                    <td>{fmt(stats[m]?.spent ?? 0, cur)}</td>
+                    <td>{fmt(stats[m]?.share ?? 0, cur)}</td>
                     <td className={net[m] > 0 ? 'pos' : net[m] < 0 ? 'neg' : 'muted'}>
-                      {net[m] === 0 ? 'settled up' : <>{fmt(Math.abs(net[m]))}<small>{net[m] > 0 ? 'gets back' : 'owes'}</small></>}
+                      {net[m] === 0 ? 'settled up' : <>{fmt(Math.abs(net[m]), cur)}<small>{net[m] > 0 ? 'gets back' : 'owes'}</small></>}
                     </td>
                   </tr>
                 ))}
@@ -231,15 +236,22 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
             </p>
           )}
           <ul className="list">
-            {(showAllLog ? log : log.slice(0, 5)).map((l) => (
-              <li key={l.id}>
-                {describe(l, name)}
-                <div className="between small-text">
-                  <span className="muted">{fmtDateTime(l.at)}</span>
-                  {undoFor(l)}
-                </div>
-              </li>
-            ))}
+            {(showAllLog ? log : log.slice(0, 5)).map((l) => {
+              const [icon, tone]: [IconName, string] = l.action === 'add' ? ['plus', 'add'] : l.action === 'delete' ? ['trash', 'del']
+                : l.action === 'restore' || l.revertOf ? ['undo', 'add'] : ['edit', 'edit'];
+              return (
+                <li key={l.id} className="lrow">
+                  <span className={`ldot ${tone}`}><Icon name={icon} size={14} /></span>
+                  <div className="grow">
+                    <div>{describe(l, name, cur)}</div>
+                    <div className="between small-text">
+                      <span className="muted">{fmtDateTime(l.at)}</span>
+                      {undoFor(l)}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {(showAllLog || log.length > 5) && (
             <button className="link" onClick={() => setShowAllLog(!showAllLog)}>{showAllLog ? 'Show less' : 'Show more (up to 100)'}</button>
@@ -251,6 +263,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 
       {popup === 'qr' && <InviteQrModal group={group} link={invite} onClose={() => setPopup(null)} />}
       {popup === 'upi' && <UpiModal user={user} onClose={() => setPopup(null)} />}
+      {popup === 'currency' && <CurrencyModal group={group} onClose={() => setPopup(null)} />}
       {viewing && <BillViewer gid={id} expense={viewing} onClose={() => setViewing(null)} />}
 
       {form && (
@@ -267,6 +280,7 @@ export default function GroupPage({ id, user }: { id: string; user: User }) {
 interface ListProps {
   items: Expense[];
   name: (u: string) => string;
+  cur: Currency;
   onEdit: (e: Expense) => void;
   onDelete: (e: Expense) => void;
   onBills: (e: Expense) => void;
@@ -288,39 +302,78 @@ function BillViewer({ gid, expense, onClose }: { gid: string; expense: Expense; 
   );
 }
 
-function ExpenseList({ items, name, onEdit, onDelete, onBills, canEdit, adminName }: ListProps) {
+function ExpenseList({ items, name, cur, onEdit, onDelete, onBills, canEdit, adminName }: ListProps) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <ul className="list">
-      {items.map((e) => (
-        <li key={e.id}>
-          <div className="between">
-            <span>
-              {e.type === 'settlement' ? '💸 ' : ''}{e.description || 'Expense'}
-              <span className="muted"> · {fmtDate(e.date)} · {name(e.paidBy)} paid</span>
-            </span>
-            <span className="nowrap">
-              {fmt(e.amount)}{' '}
-              {!!e.billIds?.length && <button className="link" aria-label="View bills" onClick={() => onBills(e)}>📎{e.billIds.length}</button>}
-              <button className={`info sm ${open === e.id ? 'on' : ''}`} aria-label="Entry details" title="Who added it, and when" onClick={() => setOpen(open === e.id ? null : e.id)}>i</button>
-              {canEdit(e) && <>
-                <button className="link" aria-label="Edit" onClick={() => onEdit(e)}>✎</button>
-                <button className="link" aria-label="Delete" onClick={() => onDelete(e)}>✕</button>
-              </>}
-            </span>
-          </div>
-          {open === e.id && (
-            <div className="entry-info small-text muted">
-              <div>Added by <b>{name(e.createdBy)}</b>{e.createdAt ? <> on {fmtDateTime(e.createdAt)}</> : ''}</div>
-              <div>{e.updatedAt
-                ? <>Last changed by <b>{e.updatedBy ? name(e.updatedBy) : 'someone'}</b> on {fmtDateTime(e.updatedAt)}</>
-                : 'Not changed since it was added.'}</div>
-              {!canEdit(e) && <div>Only {name(e.createdBy)} or the admin ({adminName}) can change this entry.</div>}
+      {items.map((e) => {
+        const pay = e.type === 'settlement';
+        return (
+          <li key={e.id}>
+            <div className="xrow">
+              <div className="grow">
+                <div className="xtitle">{pay && <Icon name="swap" size={15} />}{e.description || 'Expense'}</div>
+                <div className="xsub">
+                  {fmtWhen(e)} · {pay ? `${name(e.paidBy)} → ${name(Object.keys(e.splits)[0])}` : `${name(e.paidBy)} paid`}
+                </div>
+              </div>
+              <div className="xside">
+                <div className={`xamt ${pay ? 'pos' : ''}`}>{fmt(e.amount, cur)}</div>
+                <div className="xacts">
+                  {!!e.billIds?.length && <button className="ibtn" aria-label={`View ${e.billIds.length} bill(s)`} title="Bills" onClick={() => onBills(e)}><Icon name="clip" />{e.billIds.length > 1 && <small>{e.billIds.length}</small>}</button>}
+                  <button className={`ibtn ${open === e.id ? 'on' : ''}`} aria-label="Entry details" title="Who added it, and when" onClick={() => setOpen(open === e.id ? null : e.id)}><Icon name="info" /></button>
+                  {canEdit(e) && <>
+                    <button className="ibtn" aria-label="Edit" title="Edit" onClick={() => onEdit(e)}><Icon name="edit" /></button>
+                    <button className="ibtn" aria-label="Delete" title="Delete" onClick={() => onDelete(e)}><Icon name="trash" /></button>
+                  </>}
+                </div>
+              </div>
             </div>
-          )}
-        </li>
-      ))}
+            {open === e.id && (
+              <div className="entry-info small-text muted">
+                <div>Added by <b>{name(e.createdBy)}</b>{e.createdAt ? <> on {fmtDateTime(e.createdAt)}</> : ''}</div>
+                <div>{e.updatedAt
+                  ? <>Last changed by <b>{e.updatedBy ? name(e.updatedBy) : 'someone'}</b> on {fmtDateTime(e.updatedAt)}</>
+                  : 'Not changed since it was added.'}</div>
+                {!canEdit(e) && <div>Only {name(e.createdBy)} or the admin ({adminName}) can change this entry.</div>}
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** The admin picks the group's currency. Amounts are relabelled, not converted. */
+function CurrencyModal({ group, onClose }: { group: Group; onClose: () => void }) {
+  const [c, setC] = useState<Currency>(group.currency);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (c === group.currency) return onClose();
+    setBusy(true);
+    try { await setGroupCurrency(group.id, c); onClose(); } catch (e: any) { alert(e.message); setBusy(false); }
+  }
+  return (
+    <Modal title="Group currency" onClose={onClose}>
+      <CurrencySelect value={c} onChange={setC} />
+      <p className="muted small-text">
+        Everyone in “{group.name}” sees all amounts in this currency. Changing it only changes the label: amounts that are already
+        entered are not converted.
+      </p>
+      <div className="row">
+        <button className="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button onClick={onClose}>Cancel</button>
+      </div>
+    </Modal>
+  );
+}
+
+export function CurrencySelect({ value, onChange }: { value: Currency; onChange: (c: Currency) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value as Currency)} aria-label="Currency">
+      {(Object.keys(CURRENCIES) as Currency[]).map((k) => <option key={k} value={k}>{k} · {CURRENCIES[k].name} ({CURRENCIES[k].sym.trim()})</option>)}
+    </select>
   );
 }
 
@@ -380,7 +433,7 @@ function ExpensesTab({ group, expenses, ...listProps }: { group: Group; expenses
         <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
       <div className="between">
-        <span className="muted">{filtered.length} of {expenses.length} · spent {fmt(total)}</span>
+        <span className="muted">{filtered.length} of {expenses.length} · spent {fmt(total, listProps.cur)}</span>
         {active && <button className="link" onClick={() => { setText(''); setPayer(''); setFrom(''); setTo(''); }}>Clear filters</button>}
       </div>
       <fieldset className="dlbox">

@@ -6,8 +6,8 @@ import Modal from './Modal';
 import { compressImage, MAX_BILLS } from './image';
 import type { Expense, Transfer } from './balances';
 import { snap } from './changes';
-import { equalSplit, fmt, parseMoney } from './money';
-import { fromISODate, toISODate } from './dates';
+import { equalSplit, fmt, parseMoney, symbolOf } from './money';
+import { fromDateTime, hasTime, toISODate, toTimeStr } from './dates';
 
 interface Props {
   group: Group;
@@ -35,6 +35,10 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
   const [desc, setDesc] = useState(existing?.description ?? '');
   const [amountStr, setAmountStr] = useState(existing ? fixed(existing.amount) : suggestion ? fixed(suggestion.amount) : '');
   const [dateStr, setDateStr] = useState(toISODate(existing?.date ?? Date.now()));
+  // Entries from before times were recorded have none: leave the time empty rather than show a made-up noon.
+  const startTime = existing ? (hasTime(existing) ? toTimeStr(existing.date) : '') : toTimeStr(Date.now());
+  const [timeStr, setTimeStr] = useState(startTime);
+  const cur = group.currency;
   const [paidBy, setPaidBy] = useState(existing?.paidBy ?? user.uid);
   const [to, setTo] = useState(existing && kind === 'settlement' ? keys[0] : suggestion?.to ?? ids.find((i) => i !== user.uid) ?? user.uid);
   const [mode, setMode] = useState<'equal' | 'exact'>(existing && !wasEqual ? 'exact' : 'equal');
@@ -77,7 +81,7 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
   async function save() {
     const amount = parseMoney(amountStr);
     if (!amount || amount <= 0) return setErr('Enter a valid amount (up to 2 decimals).');
-    if (amount > LIMITS.maxAmount) return setErr(`Amount can be at most ${fmt(LIMITS.maxAmount)}.`);
+    if (amount > LIMITS.maxAmount) return setErr(`Amount can be at most ${fmt(LIMITS.maxAmount, cur)}.`);
     if (existing && [existing.paidBy, ...Object.keys(existing.splits)].some((u) => !group.memberIds.includes(u)))
       return setErr('This entry involves someone who has left the group, so it can no longer be edited.');
     if (!dateStr) return setErr('Pick a date.');
@@ -96,10 +100,10 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
         if (v === null) return setErr(`Invalid amount for ${nm(u)}.`);
         if (v > 0) { splits[u] = v; sum += v; }
       }
-      if (sum !== amount) return setErr(`Splits add up to ${fmt(sum)} but total is ${fmt(amount)}.`);
+      if (sum !== amount) return setErr(`Splits add up to ${fmt(sum, cur)} but total is ${fmt(amount, cur)}.`);
     }
-    // Keep the exact original timestamp if the user didn't touch the date.
-    const date = existing && toISODate(existing.date) === dateStr ? existing.date : fromISODate(dateStr);
+    // Keep the exact original timestamp if the user didn't touch the date or time.
+    const date = existing && toISODate(existing.date) === dateStr && timeStr === startTime ? existing.date : fromDateTime(dateStr, timeStr);
     setBusy(true);
     try {
       await saveExpense(
@@ -124,10 +128,15 @@ export default function ExpenseForm({ group, user, kind, transfers, existing, pr
   return (
     <Modal title={title} onClose={onClose}>
       {kind === 'expense' && <input placeholder="Description" maxLength={LIMITS.description} value={desc} onChange={(e) => setDesc(e.target.value)} />}
-      <input placeholder="Amount" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
-      <label>Date
-        <input type="date" value={dateStr} onChange={(e) => setDateStr(e.target.value)} />
-      </label>
+      <input placeholder={`Amount (${symbolOf(cur).trim()})`} inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
+      <div className="datetime">
+        <label>Date
+          <input type="date" value={dateStr} onChange={(e) => setDateStr(e.target.value)} />
+        </label>
+        <label>Time
+          <input type="time" value={timeStr} onChange={(e) => setTimeStr(e.target.value)} />
+        </label>
+      </div>
       <label>{kind === 'settlement' ? 'Who paid' : 'Paid by'}
         <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>{ids.map((u) => <option key={u} value={u}>{nm(u)}</option>)}</select>
       </label>

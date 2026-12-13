@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import type { Transfer } from './balances';
 import { getMyUpi, saveExpense, setMyUpi, Group } from './data';
 import { fmt } from './money';
+import Icon from './Icon';
 import Modal from './Modal';
 import { APP } from './appConfig';
 import { appUrl, isMobile, upiPayLink, whatsappLink } from './upi';
@@ -86,8 +87,8 @@ export function SettleCard({ group, transfers, user, myName, name, onRecord }: {
   function remindText(t: Transfer) {
     const who = group.members[t.from]?.name ?? 'there';
     return [
-      `Hi ${who}, a reminder from ${APP.name}: you owe me ${fmt(t.amount)} in “${group.name}”.`,
-      myUpi ? `You can pay me by UPI: ${myUpi}` : '',
+      `Hi ${who}, a reminder from ${APP.name}: you owe me ${fmt(t.amount, group.currency)} in “${group.name}”.`,
+      myUpi && group.currency === 'INR' ? `You can pay me by UPI: ${myUpi}` : '',
       `Details: ${appUrl(`#/g/${group.id}`)}`,
     ].filter(Boolean).join('\n');
   }
@@ -97,28 +98,29 @@ export function SettleCard({ group, transfers, user, myName, name, onRecord }: {
       <h3>Your settle-ups</h3>
       <ul className="list">
         {owe.map((t) => {
-          const upi = group.members[t.to]?.upi;
+          // UPI only moves rupees.
+          const upi = group.currency === 'INR' ? group.members[t.to]?.upi : undefined;
           return (
             <li key={`o${t.to}`} className="between wrap">
-              <span>You owe <b>{name(t.to)}</b> <span className="neg">{fmt(t.amount)}</span></span>
+              <span>You owe <b>{name(t.to)}</b> <span className="neg">{fmt(t.amount, group.currency)}</span></span>
               <span className="row tight">
                 {upi && (isMobile()
-                  ? <a className="btnlike primary" href={upiPayLink(upi, group.members[t.to].name, t.amount, note)} onClick={() => setPending({ ...t, upi })}>Pay {fmt(t.amount)}</a>
-                  : <button className="primary" onClick={() => { setPending({ ...t, upi }); setConfirming(true); }}>Pay {fmt(t.amount)}</button>)}
+                  ? <a className="btnlike primary" href={upiPayLink(upi, group.members[t.to].name, t.amount, note)} onClick={() => setPending({ ...t, upi })}>Pay {fmt(t.amount, group.currency)}</a>
+                  : <button className="primary" onClick={() => { setPending({ ...t, upi }); setConfirming(true); }}>Pay {fmt(t.amount, group.currency)}</button>)}
                 <button onClick={() => onRecord(t)}>{upi ? 'Paid another way' : 'Record payment'}</button>
               </span>
-              {!upi && <div className="muted small-text full">{name(t.to)} hasn't added a UPI ID yet.</div>}
+              {!upi && group.currency === 'INR' && <div className="muted small-text full">{name(t.to)} hasn't added a UPI ID yet.</div>}
             </li>
           );
         })}
         {owed.map((t) => (
           <li key={`r${t.from}`} className="between wrap">
-            <span><b>{name(t.from)}</b> owes you <span className="pos">{fmt(t.amount)}</span></span>
-            <a className="btnlike wa" href={whatsappLink(remindText(t))} target="_blank" rel="noopener">💬 Remind on WhatsApp</a>
+            <span><b>{name(t.from)}</b> owes you <span className="pos">{fmt(t.amount, group.currency)}</span></span>
+            <a className="btnlike wa icon" href={whatsappLink(remindText(t))} target="_blank" rel="noopener" aria-label={`Remind ${name(t.from)} on WhatsApp`} title="Remind on WhatsApp"><Icon name="whatsapp" size={20} /></a>
           </li>
         ))}
       </ul>
-      {owed.length > 0 && !myUpi && (
+      {owed.length > 0 && !myUpi && group.currency === 'INR' && (
         <p className="small-text muted">
           Add your UPI ID so friends can pay you in one tap. <button className="link" onClick={() => setEditUpi(true)}>Add UPI ID</button>
         </p>
@@ -130,7 +132,7 @@ export function SettleCard({ group, transfers, user, myName, name, onRecord }: {
           {!isMobile() && (
             <div className="qrbox">
               <QrImage text={upiPayLink(pending.upi!, group.members[pending.to]?.name ?? '', pending.amount, note)} />
-              <p className="small-text">Scan with any UPI app on your phone. {fmt(pending.amount)} is filled in.</p>
+              <p className="small-text">Scan with any UPI app on your phone. {fmt(pending.amount, group.currency)} is filled in.</p>
             </div>
           )}
           <p className="between upi">
@@ -138,7 +140,7 @@ export function SettleCard({ group, transfers, user, myName, name, onRecord }: {
             <button className="link" onClick={() => navigator.clipboard.writeText(pending.upi!).then(() => alert('UPI ID copied'))}>Copy</button>
           </p>
           {isMobile() && <p className="muted small-text">If your UPI app declined the payment, pay to this UPI ID from the app instead.</p>}
-          <p><b>Did you pay {fmt(pending.amount)}?</b> Recording it updates everyone's balances.</p>
+          <p><b>Did you pay {fmt(pending.amount, group.currency)}?</b> Recording it updates everyone's balances.</p>
           <div className="row">
             <button className="primary" onClick={async () => {
               try {

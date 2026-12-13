@@ -1,6 +1,6 @@
 import type { Expense } from './balances';
 import { fmt } from './money';
-import { toISODate, fmtDate } from './dates';
+import { fmtWhen } from './dates';
 
 export type Snap = Pick<Expense, 'description' | 'amount' | 'paidBy' | 'date' | 'splits'> & {
   billIds?: string[];
@@ -18,7 +18,7 @@ export const snap = (e: Snap): Snap => ({
 /** Same amount, payer, description, date and split (bills and bookkeeping fields ignored). */
 export const sameSnap = (a: Snap, b: Snap) =>
   a.amount === b.amount && a.paidBy === b.paidBy && a.description === b.description
-  && toISODate(a.date) === toISODate(b.date) && splitKey(a.splits) === splitKey(b.splits);
+  && a.date === b.date && splitKey(a.splits) === splitKey(b.splits);
 
 export interface LogEntry {
   id: string;
@@ -53,36 +53,36 @@ export function kindsOf(before: Snap, after: Snap): LogKind[] {
 }
 
 /** Per person: “Asha ₹150.00 → ₹200.00”, “Ravi added (₹100.00)”, “Meena removed”. */
-function splitDiff(before: Record<string, number>, after: Record<string, number>, name: (uid: string) => string): string {
+function splitDiff(before: Record<string, number>, after: Record<string, number>, name: (uid: string) => string, cur?: string): string {
   const people = [...new Set([...Object.keys(before), ...Object.keys(after)])];
   const parts = people.flatMap((u) => {
     const b = before[u], a = after[u];
     if (b === a) return [];
-    if (b === undefined) return [`${name(u)} added (${fmt(a)})`];
+    if (b === undefined) return [`${name(u)} added (${fmt(a, cur)})`];
     if (a === undefined) return [`${name(u)} removed`];
-    return [`${name(u)} ${fmt(b)} → ${fmt(a)}`];
+    return [`${name(u)} ${fmt(b, cur)} → ${fmt(a, cur)}`];
   });
   return `split: ${parts.join(', ')}`;
 }
 
 /** Human-readable list of what changed between two versions of an expense. */
-export function diff(before: Snap, after: Snap, name: (uid: string) => string): string[] {
+export function diff(before: Snap, after: Snap, name: (uid: string) => string, cur?: string): string[] {
   const out: string[] = [];
   if (before.description !== after.description) out.push(`description “${before.description}” → “${after.description}”`);
-  if (before.amount !== after.amount) out.push(`amount ${fmt(before.amount)} → ${fmt(after.amount)}`);
+  if (before.amount !== after.amount) out.push(`amount ${fmt(before.amount, cur)} → ${fmt(after.amount, cur)}`);
   if (before.paidBy !== after.paidBy) out.push(`paid by ${name(before.paidBy)} → ${name(after.paidBy)}`);
-  if (toISODate(before.date) !== toISODate(after.date)) out.push(`date ${fmtDate(before.date)} → ${fmtDate(after.date)}`);
-  if (splitKey(before.splits) !== splitKey(after.splits)) out.push(splitDiff(before.splits, after.splits, name));
+  if (before.date !== after.date) out.push(`date ${fmtWhen(before)} → ${fmtWhen(after)}`);
+  if (splitKey(before.splits) !== splitKey(after.splits)) out.push(splitDiff(before.splits, after.splits, name, cur));
   const bills = (s: Snap) => s.billIds ?? [];
   if (bills(before).join() !== bills(after).join()) out.push(`bills ${bills(before).length} → ${bills(after).length}`);
   return out;
 }
 
-export function describe(l: LogEntry, name: (uid: string) => string): string {
+export function describe(l: LogEntry, name: (uid: string) => string, cur?: string): string {
   const who = l.byName || 'Someone';
-  if (l.action === 'add') return `${who} added “${l.description}” ${fmt(l.amount)}`;
-  if (l.action === 'delete') return `${who} deleted “${l.description}” (${fmt(l.amount)})`;
-  if (l.action === 'restore') return `${who} restored “${l.description}” ${fmt(l.amount)}`;
-  const changes = l.before && l.after ? diff(l.before, l.after, name) : [];
+  if (l.action === 'add') return `${who} added “${l.description}” ${fmt(l.amount, cur)}`;
+  if (l.action === 'delete') return `${who} deleted “${l.description}” (${fmt(l.amount, cur)})`;
+  if (l.action === 'restore') return `${who} restored “${l.description}” ${fmt(l.amount, cur)}`;
+  const changes = l.before && l.after ? diff(l.before, l.after, name, cur) : [];
   return `${who} ${l.revertOf ? 'undid an edit to' : 'edited'} “${l.description}”${changes.length ? ': ' + changes.join('; ') : ''}`;
 }
