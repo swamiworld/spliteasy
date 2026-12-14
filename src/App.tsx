@@ -89,7 +89,7 @@ export default function App() {
 
   // The Support page is public, so it can be linked from anywhere.
   if (!user && hash === '#/support')
-    return <div className="app"><header><a href="#/" className="logo">{APP.name}</a></header><Support /><Footer /></div>;
+    return <div className="app"><header><a href="#/" className="logo"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="28" height="28" />{APP.name}</a></header><Support /><Footer /></div>;
   if (!user) return <Landing theme={theme} toggle={toggle} inviting={!!invite} />;
 
   const isAdmin = ADMIN_UIDS.includes(user.uid);
@@ -105,7 +105,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <a href="#/" className="logo">{APP.name}</a>
+        <a href="#/" className="logo"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="28" height="28" />{APP.name}</a>
         <div className="hdr-right">
           <ThemeToggle theme={theme} toggle={toggle} />
           {isAdmin && <a className="link" href="#/admin">Admin</a>}
@@ -241,23 +241,37 @@ function OverallTotal({ groups, balances, hiddenCount }: { groups: Group[]; bala
   const one = rows.length === 1 ? rows[0][1].back - rows[0][1].owe : 0;
   const failed = vals.some((v) => Number.isNaN(v));
   return (
-    <div className={`overall ${one > 0 ? 'pos-bg' : one < 0 ? 'neg-bg' : ''}`}>
-      <div className="muted small-text">Overall, across all groups</div>
-      {rows.length === 0 && <div className="overall-net muted">You are settled up</div>}
+    <section className={`overall ${one > 0 ? 'is-pos' : one < 0 ? 'is-neg' : ''}`} aria-label="Overall balance across all groups">
+      {rows.length === 0 && <>
+        <div className="overall-label">Across all groups</div>
+        <div className="overall-net">You're all settled up</div>
+      </>}
       {rows.map(([cur, { owe, back }]) => {
         const net = back - owe;
         return (
-          <div key={cur}>
-            <div className={`overall-net ${net > 0 ? 'pos' : net < 0 ? 'neg' : 'muted'}`}>
-              {net === 0 ? `Settled up in ${cur}` : `${net > 0 ? 'You get back' : 'You owe'} ${fmt(Math.abs(net), cur)}`}
-            </div>
-            {owe > 0 && back > 0 && <div className="small-text muted">You owe {fmt(owe, cur)} · You get back {fmt(back, cur)}</div>}
+          <div key={cur} className="overall-row">
+            <div className="overall-label">{net > 0 ? 'You get back overall' : net < 0 ? 'You owe overall' : `Settled up in ${cur}`}</div>
+            {net !== 0 && <div className={`overall-net ${net > 0 ? 'pos' : 'neg'}`}>{fmt(Math.abs(net), cur)}</div>}
+            {owe > 0 && back > 0 && <>
+              <div className="overall-bar" aria-hidden="true">
+                <span className="get" style={{ flexGrow: back }} />
+                <span className="owe" style={{ flexGrow: owe }} />
+              </div>
+              <div className="overall-legend">
+                <span className="pos">Owed to you {fmt(back, cur)}</span>
+                <span className="neg">You owe {fmt(owe, cur)}</span>
+              </div>
+            </>}
           </div>
         );
       })}
-      {failed && <div className="small-text muted">Some groups could not be loaded.</div>}
-      {hiddenCount > 0 && <div className="small-text muted">Includes {hiddenCount} hidden {hiddenCount === 1 ? 'group' : 'groups'}.</div>}
-    </div>
+      {(failed || hiddenCount > 0) && (
+        <div className="overall-note">
+          {failed && 'Some groups could not be loaded. '}
+          {hiddenCount > 0 && `Includes ${hiddenCount} hidden ${hiddenCount === 1 ? 'group' : 'groups'}.`}
+        </div>
+      )}
+    </section>
   );
 }
 

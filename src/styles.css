@@ -9,7 +9,8 @@
 body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; }
 .app { max-width:640px; margin:0 auto; padding:0 16px 48px; }
 header { display:flex; justify-content:space-between; align-items:center; padding:14px 0; }
-.logo { font-weight:700; color:var(--accent); text-decoration:none; font-size:20px; }
+.logo { display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--accent); text-decoration:none; font-size:20px; }
+.logo img { display:block; border-radius:7px; }
 a { color:var(--accent); }
 .center { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:16px; text-align:center; }
 .muted { color:var(--muted); } .err { color:var(--neg); } .pos { color:var(--pos); } .neg { color:var(--neg); }
@@ -83,9 +84,15 @@ button.link.danger { color:var(--neg); }
 .gbal { text-align:right; white-space:nowrap; font-weight:600; }
 .gbal small { display:block; font-size:11px; font-weight:400; opacity:.85; }
 .list a.between { display:flex; }
-.overall { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:12px; padding:12px 14px; margin:8px 0 12px; }
-.overall.pos-bg { border-left-color:var(--pos); } .overall.neg-bg { border-left-color:var(--neg); }
-.overall-net { font-size:20px; font-weight:700; margin:2px 0; }
+.overall { --tint:var(--muted); background:color-mix(in srgb, var(--tint) 7%, var(--card)); border:1px solid color-mix(in srgb, var(--tint) 18%, var(--line)); border-radius:16px; padding:14px 16px; margin:8px 0 14px; }
+.overall.is-pos { --tint:var(--pos); } .overall.is-neg { --tint:var(--neg); }
+.overall-row + .overall-row { margin-top:12px; padding-top:12px; border-top:1px solid color-mix(in srgb, var(--tint) 15%, var(--line)); }
+.overall-label { font-size:13px; color:var(--muted); }
+.overall-net { font-size:28px; font-weight:700; letter-spacing:-.5px; line-height:1.2; margin:2px 0 0; }
+.overall-bar { display:flex; gap:3px; height:6px; margin:12px 0 6px; }
+.overall-bar span { border-radius:3px; min-width:6px; } .overall-bar .get { background:var(--pos); } .overall-bar .owe { background:var(--neg); }
+.overall-legend { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:13px; }
+.overall-note { margin-top:10px; font-size:13px; color:var(--muted); }
 .grow { flex:1; min-width:0; }
 
 
