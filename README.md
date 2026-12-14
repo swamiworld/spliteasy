@@ -24,3 +24,14 @@ Hosting when the `FIREBASE_SERVICE_ACCOUNT_SPLITEASY_8464A` secret exists.
 
 ## Invites
 Group page → "Invite people" shares `#/i/{token}`. "Reset invite link" makes the old link stop working.
+
+## Share preview image
+
+`public/og.png` is the picture WhatsApp, Telegram, X and LinkedIn show when someone shares a SplitEzy link. Its source
+is `design/og-image.svg`. After editing the SVG, re-render the PNG at 1200×630 with headless Chrome (Windows):
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 --screenshot="$PWD\public\og.png" "file:///$($PWD -replace '\\','/')/design/og-image.svg"
+```
+
+WhatsApp caches previews per link, so a changed image can take a while to show up for links already shared.

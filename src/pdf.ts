@@ -228,7 +228,11 @@ export async function buildPdf(o: PdfOptions) {
     doc.setPage(p);
     doc.setDrawColor(...C.line).setLineWidth(0.5).line(M, H - 32, W - M, H - 32);
     doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...C.grey);
-    doc.text(`${APP.name}  |  Page ${p} of ${pages}`, W / 2, H - 20, { align: 'center' });
+    const site = (APP.canonicalOrigin || 'https://splitezy.in').replace(/^https?:\/\//, '');
+    const credit = `Made with ${APP.name}  ·  ${site}`;
+    doc.text(credit, M, H - 20);
+    doc.link(M, H - 28, doc.getTextWidth(credit), 10, { url: `https://${site}` });
+    doc.text(`Page ${p} of ${pages}`, W - M, H - 20, { align: 'right' });
   }
   return doc;
 }

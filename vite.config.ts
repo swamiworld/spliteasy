@@ -3,7 +3,7 @@ import { configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { APP } from './src/appConfig';
 
-// Fills %APP_...% placeholders in index.html, privacy.html and terms.html from src/appConfig.ts.
+// Fills %APP_...% placeholders in the HTML pages (index, legal and guide pages) from src/appConfig.ts.
 function appValues(): Plugin {
   const notSet = (what: string) => `[${what} not set]`;
   const values: Record<string, string> = {
@@ -12,11 +12,14 @@ function appValues(): Plugin {
     APP_SUPPORT_EMAIL: APP.supportEmail || notSet('support email'),
     APP_DATA_REGION: APP.dataRegion || notSet('data region'),
     APP_LEGAL_UPDATED: APP.legalUpdated,
+    APP_ORIGIN: APP.canonicalOrigin || 'https://splitezy.in',
   };
   return {
     name: 'app-values',
-    transformIndexHtml(html) {
-      return html.replace(/%(APP_[A-Z_]+)%/g, (m, k) => values[k] ?? m);
+    // 'pre' so placeholders are filled before Vite reads the URLs in href/src attributes.
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html.replace(/%(APP_[A-Z_]+)%/g, (m, k) => values[k] ?? m),
     },
     buildStart() {
       const missing = ['operator', 'supportEmail', 'dataRegion'].filter((k) => !(APP as any)[k]);
@@ -30,7 +33,11 @@ export default defineConfig({
   base: './',
   plugins: [react(), appValues()],
   build: {
-    rollupOptions: { input: { main: 'index.html', privacy: 'privacy.html', terms: 'terms.html' } },
+    rollupOptions: { input: {
+      main: 'index.html', privacy: 'privacy.html', terms: 'terms.html',
+      // Public guide pages, for search engines and for sharing.
+      trips: 'split-trip-expenses.html', flats: 'flatmate-expenses.html', alternative: 'splitwise-alternative.html',
+    } },
   },
   test: { exclude: [...configDefaults.exclude, 'rules/**'] },
 });
