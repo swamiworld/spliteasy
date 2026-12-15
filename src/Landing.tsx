@@ -222,7 +222,7 @@ export default function LandingMore({ onSignIn }: { onSignIn: () => void }) {
 
       <section className="lsec cta">
         <h2>Ready for your next trip?</h2>
-        <p className="muted">Free to use, no ads, nothing to install. Takes a minute to set up.</p>
+        <p className="muted">No ads, nothing to install. Takes a minute to set up.</p>
         <button className="primary big" onClick={onSignIn}>Sign in with Google</button>
       </section>
     </div>

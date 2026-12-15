@@ -31,7 +31,7 @@ export default function Support() {
     <main className="support">
       <h2>Support {APP.name} ❤️</h2>
       <p>
-        {APP.name} is free and has no ads. If it saves your group some arguments, a small UPI contribution helps pay for hosting
+        {APP.name} has no ads. If it saves your group some arguments, a small UPI contribution helps pay for hosting
         and new features. It is completely optional.
       </p>
 

@@ -288,3 +288,13 @@ textarea { width:100%; box-sizing:border-box; font:inherit; padding:10px 12px; b
 .mock-thumb { width:40px; height:40px; border-radius:8px; border:1px solid var(--line); background:var(--card); display:flex; align-items:center; justify-content:center; color:var(--muted); }
 .mock-link { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--accent); }
 .mock-save { justify-self:start; padding:8px 18px; font-size:13px; }
+
+/* Early-bird welcome and Account subscription row */
+.earlybird { text-align:center; padding:4px 4px 8px; }
+.eb-badge { width:72px; height:72px; margin:4px auto 12px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:38px; background:color-mix(in srgb, var(--accent) 14%, var(--card)); border:2px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.eb-lead { font-size:17px; line-height:1.5; margin:0 0 14px; }
+.eb-perks { list-style:none; padding:0; margin:0 auto 14px; display:inline-flex; flex-direction:column; gap:6px; text-align:left; }
+.eb-perks li { display:flex; align-items:center; gap:8px; }
+.eb-perks li::before { content:'✓'; flex:none; display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:var(--pos); color:#fff; font-size:12px; font-weight:700; }
+.eb-go { width:100%; margin-top:6px; }
+.sub-plan { text-align:right; } .sub-plan b { color:var(--pos); } .sub-plan small { display:block; font-size:12px; color:var(--muted); }

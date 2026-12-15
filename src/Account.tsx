@@ -6,6 +6,7 @@ import { UpiModal } from './Settle';
 import { disablePush, enablePush, pushState, PushState } from './push';
 import { fmt, Currency } from './money';
 import { APP } from './appConfig';
+import { subscriptionText } from './EarlyBird';
 
 export default function Account({ user }: { user: User }) {
   const [status, setStatus] = useState('');
@@ -58,6 +59,10 @@ export default function Account({ user }: { user: User }) {
       <ul className="list">
         <li className="between"><span className="muted">Name</span><span>{user.displayName}</span></li>
         <li className="between"><span className="muted">Google account</span><span>{user.email}</span></li>
+        <li className="between">
+          <span className="muted">Subscription</span>
+          <span className="sub-plan"><b>{subscriptionText(user).plan}</b><small>{subscriptionText(user).note}</small></span>
+        </li>
         <li className="between">
           <span className="muted">UPI ID</span>
           <span>{upi === null ? '…' : upi || <span className="muted">not added</span>} <button className="link" onClick={() => setEditUpi(true)}>{upi ? 'Change' : 'Add'}</button></span>

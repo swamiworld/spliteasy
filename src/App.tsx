@@ -13,6 +13,7 @@ import GroupPage, { CurrencySelect } from './GroupPage';
 import Account from './Account';
 import LandingMore, { GroupMock } from './Landing';
 import Support from './Support';
+import { EarlyBirdWelcome } from './EarlyBird';
 import { Theme, useTheme } from './theme';
 import { ADMIN_UIDS, APP, LIMITS } from './appConfig';
 
@@ -63,7 +64,7 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
               <span className="invite-ico"><Icon name="users" size={22} /></span>
               <div>
                 <div className="invite-title">You've been invited to a group</div>
-                <div className="invite-sub">Sign in to see who's in it and join. It's free, with no ads.</div>
+                <div className="invite-sub">Sign in to see who's in it and join.</div>
               </div>
             </div>
           )}
@@ -71,7 +72,7 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
           <p className="tagline">Share the fun, split the cost.</p>
           <p className="lead">Split trip, flat and dinner expenses with friends. See who owes whom, and settle up in the fewest payments.</p>
           <button className="primary big" onClick={signIn}>{inviting ? 'Sign in with Google to join' : 'Sign in with Google'}</button>
-          <p className="muted small-text trust">Free · No ads · Works on phone and desktop</p>
+          <p className="muted small-text trust">No ads · Works on phone and desktop</p>
         </div>
         <GroupMock />
       </div>
@@ -80,7 +81,7 @@ function Landing({ theme, toggle, inviting }: { theme: Theme; toggle: () => void
         <span>Guides:</span>
         <a href="./split-trip-expenses.html">Splitting trip expenses</a>
         <a href="./flatmate-expenses.html">Rent and bills with flatmates</a>
-        <a href="./splitwise-alternative.html">A free Splitwise alternative</a>
+        <a href="./splitwise-alternative.html">A Splitwise alternative</a>
       </nav>
       <Footer />
     </div>
@@ -128,6 +129,7 @@ export default function App() {
         </div>
       </header>
       {page}
+      {!invite && <EarlyBirdWelcome user={user} />}
       <Footer onFeedback={() => setFeedback(true)} />
       {feedback && <FeedbackModal user={user} onClose={() => setFeedback(false)} />}
     </div>

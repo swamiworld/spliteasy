@@ -10,7 +10,7 @@ export const APP = {
   /** Where Firestore stores data, e.g. 'India (Mumbai, asia-south1)'. Check Firestore > Databases in the console. */
   dataRegion: 'India (Mumbai, asia-south1)',
   /** Date the privacy policy and terms were last changed (YYYY-MM-DD). */
-  legalUpdated: '2026-12-11',
+  legalUpdated: '2026-12-15',
 
   /**
    * Where the app now lives: 'https://splitezy.in' once that domain shows Connected in Firebase Hosting. When set, visits to the old
